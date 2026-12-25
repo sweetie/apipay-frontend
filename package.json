@@ -10,7 +10,8 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "test:e2e": "node test/browser.mjs",
     "qa": "vite build --mode qa --outDir dist-qa && node server/qa.mjs",
-    "test:webhooks": "vite build --mode qa --outDir dist-qa && node test/webhooks.mjs"
+    "test:webhooks": "vite build --mode qa --outDir dist-qa && node test/webhooks.mjs",
+    "test:admin": "vite build --mode qa --outDir dist-qa && node test/admin.mjs"
   },
   "dependencies": {
     "lucide-react": "0.546.0",

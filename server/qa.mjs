@@ -76,7 +76,10 @@ export function gateway(api = call, settings = config) {
       !mode.tipos.every((t) => ["1", "2"].includes(t))
     )
       throw new Failure(502);
-    return { proveedor: mode.proveedor, tipos: mode.tipos };
+    return {
+      admin: user.rol === "admin",
+      mode: { proveedor: mode.proveedor, tipos: mode.tipos },
+    };
   }
   async function client({ tenantId, clientId, clientSecret }) {
     if (!clientId || !clientSecret) throw new Failure(503);
@@ -119,9 +122,12 @@ export function gateway(api = call, settings = config) {
         password: body.password,
       });
       if (!accessToken || !(expiresIn > 0)) throw new Failure(502);
-      let validador;
+      let validador, admin;
       try {
-        validador = await checkUser(accessToken, cfg.tenantId);
+        ({ mode: validador, admin } = await checkUser(
+          accessToken,
+          cfg.tenantId,
+        ));
       } catch (err) {
         await api("auth/logout", accessToken, {}).catch(() => {});
         throw err;
@@ -132,7 +138,7 @@ export function gateway(api = call, settings = config) {
         validador,
         until: Date.now() + expiresIn * 1000,
       });
-      return { accessToken: handle, validador };
+      return { accessToken: handle, validador, admin, tenantId: cfg.tenantId };
     }
     const token = sessions.get(id)?.token;
     if (!token) throw new Failure(401);
@@ -140,6 +146,90 @@ export function gateway(api = call, settings = config) {
       sessions.delete(id);
       await api("auth/logout", token, {});
       return;
+    }
+    const management =
+      /^(GET|POST) \/api\/v1\/(configuraciones-bancarias(?:\/[1-9]\d{0,9}\/rotar)?|credenciales-webhook\/banco-activo(?:\/(?:emitir|revocar))?)$/.exec(
+        route,
+      );
+    if (management) {
+      if (!(await checkUser(token, cfg.tenantId)).admin) throw new Failure(403);
+      const [, method, path] = management;
+      const accounts = "configuraciones-bancarias";
+      const webhook = "credenciales-webhook/banco-activo";
+      if (method === "GET") {
+        if (path === webhook) {
+          const { actual, disponibles, cabecera } = await api(path, token);
+          return {
+            actual: actual && {
+              version: actual.version,
+              cuentas: actual.cuentas,
+              revocadaAt: actual.revocadaAt,
+            },
+            disponibles,
+            cabecera,
+          };
+        }
+        if (path !== accounts) throw new Failure(404);
+        const all = [];
+        let cursor = 0;
+        for (;;) {
+          const rows = await api(
+            accounts + "?limit=100" + (cursor ? "&cursor=" + cursor : ""),
+            token,
+          );
+          for (const {
+            id,
+            estado,
+            cuentaId,
+            cuentaReceptor,
+            version,
+          } of rows) {
+            if (
+              !Number.isSafeInteger(id) ||
+              id <= cursor ||
+              !/^\*{4}\d{0,4}$/.test(cuentaReceptor)
+            )
+              throw new Failure(502);
+            all.push({ id, estado, cuentaId, cuentaReceptor, version });
+            cursor = id;
+          }
+          if (rows.length < 100) return all;
+        }
+      }
+      if (path === webhook) throw new Failure(404);
+      const issue = path.endsWith("/emitir");
+      const keys = [
+        "currentPassword",
+        ...(path === accounts
+          ? [
+              "proveedor",
+              "ambiente",
+              "cuentaReceptor",
+              "identificadorReceptor",
+              "codigoEmpresa",
+              "apiKey",
+            ]
+          : [
+              "version",
+              ...(issue
+                ? ["cuentas"]
+                : path.endsWith("/rotar")
+                  ? ["apiKey"]
+                  : []),
+            ]),
+      ];
+      if (
+        Object.keys(body).length !== keys.length ||
+        !keys.every((key) => Object.hasOwn(body, key))
+      )
+        throw new Failure(400);
+      if (
+        path === accounts &&
+        (body.ambiente !== "QA" || body.proveedor !== "ACTIVO")
+      )
+        throw new Failure(400);
+      const result = await api(path, token, body);
+      return issue ? { apiKey: result.apiKey } : { ok: true };
     }
     const activity =
       /^GET \/api\/v1\/(me\/sucursales\/[1-9]\d{0,19}\/(?:webhooks(?:\/stream)?|validaciones(?:\/anteriores\/[1-9]\d{0,9})?))$/.exec(
@@ -155,7 +245,7 @@ export function gateway(api = call, settings = config) {
       )
     )
       throw new Failure(404);
-    const mode = await checkUser(token, cfg.tenantId);
+    const { mode } = await checkUser(token, cfg.tenantId);
     const prior = sessions.get(id)?.validador;
     if (
       !prior ||

@@ -1,3 +1,4 @@
+import { BankAdmin } from "./BankAdmin";
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -205,12 +206,28 @@ function Workspace({
   const mode = session.validador;
   const bank = mode?.proveedor === "banco-activo-qa";
   const available = mode?.proveedor !== "disabled" && mode?.tipos.length !== 0;
-  const [branch, setBranch] = useState(session.branches[0].id);
+  const [branch, setBranch] = useState(session.branches[0]?.id);
+  const [manage, setManage] = useState(!branch);
   const [busy, setBusy] = useState(false);
   const [attempts, setAttempts] = useState(0);
   const [links, setLinks] = useState("");
   const [entries, setEntries] = useState<Entry[]>([]);
   const history = entries.filter((item) => item.sucursalId === branch);
+  const canManage =
+    import.meta.env.MODE === "qa" &&
+    session.admin &&
+    session.token &&
+    session.tenantId;
+  if (manage && canManage)
+    return (
+      <BankAdmin
+        token={session.token!}
+        tenant={canManage}
+        back={branch ? () => setManage(false) : undefined}
+        close={close}
+        exit={exit}
+      />
+    );
   async function close() {
     setBusy(true);
     try {
@@ -250,6 +267,16 @@ function Workspace({
         <div className="heading">
           <div>
             <h1>Validador de pagos</h1>
+            {canManage && (
+              <button
+                className="bank-link"
+                disabled={busy}
+                onClick={() => setManage(true)}
+              >
+                <Landmark size={16} />
+                Administración bancaria
+              </button>
+            )}
             <p>
               {bank
                 ? "Certificación de Banco Activo. Usa solo casos autorizados. La consulta no acredita fondos."

@@ -562,3 +562,115 @@ aside h2 svg,
   background: #fff0f2;
   color: #983145;
 }
+.bank-link,
+.banking button:not(.primary) {
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 0;
+}
+.banking {
+  max-width: 1000px;
+  padding: 24px 0 60px;
+}
+.banking nav,
+.bank-value > div,
+.bank-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.banking h1 {
+  margin-top: 24px;
+}
+.banking h2 {
+  font-size: 20px;
+}
+.banking p {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+  margin: 8px 0 16px;
+}
+.banking nav.bank-tabs {
+  justify-content: start;
+  gap: clamp(12px, 3vw, 30px);
+  border-bottom: 1px solid var(--line);
+  margin: 18px 0 24px;
+}
+.banking .bank-tabs button {
+  font-size: 14px;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+}
+.banking .bank-tabs [aria-pressed="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.bank-grid,
+.bank-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.banking label,
+.bank-value {
+  margin: 20px 0 0;
+}
+.bank-item {
+  border-top: 1px solid var(--line);
+  padding: 18px 0;
+  flex-wrap: wrap;
+}
+.bank-item div {
+  flex: 1;
+}
+.bank-item p {
+  margin: 0;
+  font-size: 13px;
+}
+.bank-value {
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.bank-value > div {
+  background: #f6f7fb;
+  padding: 10px;
+  border-radius: 8px;
+  margin-top: 8px;
+}
+.bank-value button {
+  flex-shrink: 0;
+}
+.banking input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  margin: 0 10px 0 0;
+  accent-color: var(--accent);
+}
+.banking [role="alert"] {
+  color: #a12432;
+}
+.banking [role="status"] {
+  color: #136548;
+}
+.banking > .panel {
+  margin-bottom: 20px;
+}
+@media (max-width: 740px) {
+  .bank-grid,
+  .bank-pair {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .banking h1 {
+    font-size: 25px;
+  }
+  .banking nav.bank-tabs {
+    flex-wrap: wrap;
+  }
+}

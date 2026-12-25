@@ -4,6 +4,8 @@ export type Mode = {
   tipos: ("1" | "2")[];
 };
 export type Session = {
+  admin?: boolean;
+  tenantId?: number;
   validador?: Mode;
   email: string;
   branches: Branch[];
@@ -53,7 +55,7 @@ export function amount(raw: string) {
   return whole + "." + part.padEnd(2, "0");
 }
 export class Expired extends Error {}
-async function request(path: string, token?: string, data?: object) {
+export async function request(path: string, token?: string, data?: object) {
   const res = await fetch("/api/v1/" + path, {
     method: data ? "POST" : "GET",
     cache: "no-store",
@@ -82,7 +84,10 @@ async function request(path: string, token?: string, data?: object) {
           401: "Correo o contraseña incorrectos.",
           403: "No tienes permiso para esta operación.",
           404: "Revisa la sucursal y la configuración del validador.",
-          409: "Existe una consulta anterior. Revisa el historial antes de continuar.",
+          409:
+            path === "pagos/validar"
+              ? "Existe una consulta anterior. Revisa el historial antes de continuar."
+              : "Conflicto de configuración. Actualiza la lista y revisa los datos.",
           412: "Cambió el proveedor de QA. Cierra la sesión y vuelve a entrar.",
           429: "Demasiados intentos. Espera un momento.",
           502: "No se pudo confirmar la respuesta de QA.",
@@ -106,7 +111,7 @@ export async function login(email: string, password: string): Promise<Session> {
     const branches = await request("me/sucursales", token);
     if (
       !Array.isArray(branches) ||
-      !branches.length ||
+      (!branches.length && !login.admin) ||
       !branches.every(
         (b) =>
           b?.activo === true &&
@@ -115,7 +120,14 @@ export async function login(email: string, password: string): Promise<Session> {
       )
     )
       throw Error("No se encontraron sucursales activas asignadas.");
-    return { email, token, branches, validador: login.validador };
+    return {
+      admin: login.admin === true,
+      tenantId: login.tenantId,
+      email,
+      token,
+      branches,
+      validador: login.validador,
+    };
   } catch (error) {
     await logout(token).catch(() => {});
     throw error;

@@ -86,3 +86,13 @@ Con el backend actualizado y APIPAY_QA_ACCESOS configurado, ejecutar `node test/
 El servidor de QA conserva las credenciales de integración fuera de React. La API de DonWeb selecciona el proveedor y los tipos permitidos desde la empresa de la sesión. Al cambiar el proveedor hay que volver a iniciar sesión. El formulario de certificación oculta los escenarios y el ejemplo, omite escenario del POST y muestra la respuesta bancaria clasificada. Nunca introducir claves del banco en el front. El historial se limita al proveedor activo. Con resultados inciertos, consultar el historial y verificar el estado antes de cualquier nuevo envío.
 
 La guía de configuración está en ops/qa-7g.md del backend. Con `npm run test:webhooks` se puede comprobar el modo de certificación localmente sin credenciales ni peticiones al banco.
+
+## Administración bancaria de QA
+
+Con `npm run qa`, entrar como administrador y abrir **Administración bancaria** en el validador. El servidor local revalida el rol y la empresa en cada operación. Los cambios requieren la contraseña personal de ApiPay.
+
+- **Cuentas** registra receptores y permite cambiar la clave del validador. La lista muestra solo los últimos dígitos.
+- **Webhook** muestra el destino y la cabecera del backend. Seleccionar las cuentas autorizadas antes de emitir o reemplazar la clave. Guardarla al emitirla, se muestra una vez.
+- **GitHub Actions** prepara los valores de las dos variables de cuentas para la empresa actual. Conservar los valores de otras empresas al copiarlos al entorno qa. La selección alternativa solo hace falta si el banco reporta una cuenta distinta del receptor usado al validar.
+
+Seguir `ops/qa/banco-actions.md` del backend para configurar y activar el proveedor. Las claves bancarias no deben incluirse en esas variables. Ejecutar `npm run test:admin` para probar con respuestas ficticias en Chrome.
