@@ -674,3 +674,11 @@ aside h2 svg,
     flex-wrap: wrap;
   }
 }
+
+.banking .bank-pair + p {
+  margin-top: 24px;
+}
+.banking .bank-pair .primary {
+  align-self: end;
+  height: 46px;
+}

@@ -11,6 +11,13 @@ let rol = "admin",
   actual = null;
 const banks = "configuraciones-bancarias",
   hook = "credenciales-webhook/banco-activo";
+let selection = {
+  movil: null,
+  webhookMovil: null,
+  transferencia: null,
+  webhookTransferencia: null,
+  version: "b".repeat(64),
+};
 const rows = [
   {
     id: 23,
@@ -29,6 +36,21 @@ async function api(path, token, body) {
     return [{ id: "1", nombre: "Central", activo: true }];
   if (path.includes("me/sucursales/")) return { items: [], anterior: null };
   if (path === banks + "?limit=100") return rows;
+  if (path === banks + "/receptores") {
+    if (body) {
+      const { currentPassword, version, ...values } = body;
+      assert.equal(currentPassword, password);
+      assert.equal(version, selection.version);
+      assert.deepEqual(values, {
+        movil: 23,
+        webhookMovil: 24,
+        transferencia: 24,
+        webhookTransferencia: null,
+      });
+      selection = { ...values, version: "c".repeat(64) };
+    }
+    return selection;
+  }
   if (path === hook)
     return { actual, disponibles: [account], cabecera: "x-test" };
   assert.equal(body.currentPassword, password);
@@ -92,12 +114,22 @@ try {
     await page.locator('[name="' + name + '"]').fill(value);
   await click("Guardar configuración");
   await page.getByText(/0234/).waitFor();
-  await click("GitHub Actions");
+  await click("Receptores");
   await page.locator("select").nth(0).selectOption("23");
   await page.locator("select").nth(1).selectOption("24");
   await page.locator("select").nth(2).selectOption("24");
-  await page.getByText("3:1:23,3:2:24", { exact: true }).waitFor();
-  await page.getByText("3:1:24", { exact: true }).waitFor();
+  await page.locator("[name=currentPassword]").fill(password);
+  await click("Guardar receptores");
+  await page.getByText(/Receptores guardados/).waitFor();
+  await click("Cuentas");
+  await click("Receptores");
+  await page.locator("select").first().waitFor();
+  assert.deepEqual(
+    await page
+      .locator("select")
+      .evaluateAll((items) => items.map((item) => item.value)),
+    ["23", "24", "24", ""],
+  );
   await page.setViewportSize({ width: 375, height: 780 });
   assert.ok(
     await page.evaluate(

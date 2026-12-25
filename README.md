@@ -93,6 +93,6 @@ Con `npm run qa`, entrar como administrador y abrir **Administración bancaria**
 
 - **Cuentas** registra receptores y permite cambiar la clave del validador. La lista muestra solo los últimos dígitos.
 - **Webhook** muestra el destino y la cabecera del backend. Seleccionar las cuentas autorizadas antes de emitir o reemplazar la clave. Guardarla al emitirla, se muestra una vez.
-- **GitHub Actions** prepara los valores de las dos variables de cuentas para la empresa actual. Conservar los valores de otras empresas al copiarlos al entorno qa. La selección alternativa solo hace falta si el banco reporta una cuenta distinta del receptor usado al validar.
+- **Receptores** guarda por empresa la selección para pago móvil y transferencia. Elegir otra cuenta del mismo titular para el webhook solo cuando el banco informa una cuenta distinta. La selección se aplica a todas las sedes. Si cambian los métodos habilitados, volver a iniciar sesión.
 
-Seguir `ops/qa/banco-actions.md` del backend para configurar y activar el proveedor. Las claves bancarias no deben incluirse en esas variables. Ejecutar `npm run test:admin` para probar con respuestas ficticias en Chrome.
+Ejecutar el SQL 0011 y desplegar el backend compatible antes de guardar receptores. Seguir `ops/qa/banco-actions.md` del backend para configurar el proveedor global. Ejecutar `npm run test:admin` para probar con respuestas ficticias en Chrome.

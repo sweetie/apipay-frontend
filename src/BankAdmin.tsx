@@ -19,7 +19,7 @@ type Hook = {
 };
 const banks = "configuraciones-bancarias",
   hook = "credenciales-webhook/banco-activo";
-const tabs = ["Cuentas", "Webhook", "GitHub Actions"];
+const tabs = ["Cuentas", "Webhook", "Receptores"];
 function Value({ label, value }: { label: string; value: string }) {
   const [message, set] = useState("");
   return (
@@ -48,89 +48,138 @@ function Value({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-function mapping(tenant: number, selections: string[]) {
-  return selections
-    .map((id, i) => (id ? [tenant, i + 1, id].join(":") : ""))
-    .filter(Boolean)
-    .join(",");
-}
-function Actions({ tenant, rows }: { tenant: number; rows: Account[] }) {
-  const [accounts, set] = useState(["", ""]),
-    [overrides, change] = useState(["", ""]);
+const receiverPath = banks + "/receptores";
+type Selection = {
+  movil: number | null;
+  webhookMovil: number | null;
+  transferencia: number | null;
+  webhookTransferencia: number | null;
+  version: string;
+};
+function Receivers({
+  rows,
+  initial,
+  onSave,
+  busy,
+}: {
+  rows: Account[];
+  initial: Selection;
+  onSave: (data: Selection, password: string) => Promise<void>;
+  busy: boolean;
+}) {
+  const [choice, setChoice] = useState(initial);
+  const methods = [
+    ["Pago móvil", "movil", "webhookMovil"],
+    ["Transferencia", "transferencia", "webhookTransferencia"],
+  ] as const;
+  const changed = methods.some(
+    ([, id, hookId]) =>
+      choice[id] !== initial[id] || choice[hookId] !== initial[hookId],
+  );
   return (
-    <section className="panel">
-      <h2>Preparar variables para GitHub</h2>
-      <p>
-        Elige el receptor de cada tipo de pago. Si el banco reporta el abono en
-        otra cuenta, selecciónala para conciliar el webhook.
-      </p>
-      {["Pago móvil", "Transferencia"].map((name, i) => (
-        <div className="bank-pair" key={name}>
-          <label>
-            {name}
-            <select
-              value={accounts[i]}
-              onChange={(e) => {
-                set(accounts.map((x, j) => (i === j ? e.target.value : x)));
-                change(overrides.map((x, j) => (i === j ? "" : x)));
-              }}
-            >
-              <option value="">Sin configurar</option>
-              {rows
-                .filter((r) => r.estado === "PREPARADA")
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.cuentaReceptor} · #{r.id}
-                  </option>
-                ))}
-            </select>
-          </label>
-          <label>
-            Cuenta del webhook
-            <select
-              disabled={!accounts[i]}
-              value={overrides[i]}
-              onChange={(e) =>
-                change(overrides.map((x, j) => (i === j ? e.target.value : x)))
-              }
-            >
-              <option value="">La misma del validador</option>
-              {rows
-                .filter(
-                  (r) =>
-                    r.cuentaId &&
-                    r.cuentaId !==
-                      rows.find((a) => String(a.id) === accounts[i])?.cuentaId,
-                )
-                .map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.cuentaReceptor} · #{r.id}
-                  </option>
-                ))}
-            </select>
-          </label>
+    <form
+      className="panel"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!changed || busy) return;
+        if (
+          !choice.movil &&
+          !choice.transferencia &&
+          !confirm(
+            "La empresa quedará sin métodos de validación bancaria. ¿Continuar?",
+          )
+        )
+          return;
+        const password = e.currentTarget.querySelector<HTMLInputElement>(
+          "[name=currentPassword]",
+        )!;
+        const value = password.value;
+        password.value = "";
+        void onSave(choice, value);
+      }}
+    >
+      <fieldset disabled={busy}>
+        <h2>Receptores por tipo de pago</h2>
+        <p>
+          Elige el teléfono para pago móvil y la cuenta para transferencias. Si
+          el banco informa el abono en otra cuenta del mismo titular,
+          selecciónala en la segunda columna.
+        </p>
+        {!rows.length && (
+          <p>Registra primero un teléfono o una cuenta en Cuentas.</p>
+        )}
+        {methods.map(([name, id, hookId]) => {
+          const selected = rows.find((r) => r.id === choice[id]);
+          return (
+            <div className="bank-pair" key={id}>
+              <label>
+                {name}
+                <select
+                  value={choice[id] ?? ""}
+                  onChange={(e) =>
+                    setChoice({
+                      ...choice,
+                      [id]: Number(e.target.value) || null,
+                      [hookId]: null,
+                    })
+                  }
+                >
+                  <option value="">Sin configurar</option>
+                  {rows
+                    .filter(
+                      (r) => r.estado === "PREPARADA" || r.id === choice[id],
+                    )
+                    .map((r) => (
+                      <option
+                        key={r.id}
+                        value={r.id}
+                        disabled={r.estado !== "PREPARADA"}
+                      >
+                        {r.cuentaReceptor} · #{r.id}
+                        {r.estado === "PREPARADA" ? "" : " · Sin clave"}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <label>
+                Cuenta del webhook · {name.toLowerCase()}
+                <select
+                  disabled={!selected}
+                  value={choice[hookId] ?? ""}
+                  onChange={(e) =>
+                    setChoice({
+                      ...choice,
+                      [hookId]: Number(e.target.value) || null,
+                    })
+                  }
+                >
+                  <option value="">La misma del validador</option>
+                  {rows
+                    .filter(
+                      (r) => r.cuentaId && r.cuentaId !== selected?.cuentaId,
+                    )
+                    .map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.cuentaReceptor} · #{r.id}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
+          );
+        })}
+        <p>
+          La selección se aplica a todas las sucursales de esta empresa. En
+          Webhook, autoriza las cuentas que recibirán los abonos.
+        </p>
+        <div className="bank-pair">
+          <Password />
+          <button className="primary" disabled={!changed}>
+            Guardar receptores
+          </button>
         </div>
-      ))}
-      {accounts.some(Boolean) && (
-        <>
-          <p>
-            Copia estos valores al entorno qa de GitHub. Conserva las entradas
-            de otras empresas separadas por comas. Esta pantalla solo genera la
-            selección para la empresa #{tenant}.
-          </p>
-          <Value label="ACTIVO_QA_ACCOUNTS" value={mapping(tenant, accounts)} />
-          <Value
-            label="ACTIVO_QA_WEBHOOK_ACCOUNTS"
-            value={mapping(tenant, overrides)}
-          />
-          <p>
-            Ejecuta configurar-banco con el simulador activo y luego
-            verificar-banco. Para cambiar de proveedor ejecuta activar-banco o
-            activar-simulador y vuelve a iniciar sesión.
-          </p>
-        </>
-      )}
-    </section>
+      </fieldset>
+    </form>
   );
 }
 type Props = {
@@ -143,6 +192,7 @@ type Props = {
 export function BankAdmin({ token, tenant, back, close, exit }: Props) {
   const [tab, select] = useState(0),
     [rows, setRows] = useState<Account[]>(),
+    [selection, setSelection] = useState<Selection>(),
     [status, setStatus] = useState<Hook>(),
     [rotate, setRotate] = useState<Account>(),
     [busy, setBusy] = useState(false),
@@ -160,8 +210,10 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
     setError("");
     setRows(undefined);
     setStatus(undefined);
+    setSelection(undefined);
     try {
       const list = await request(banks, token);
+      if (tab === 2) setSelection(await request(receiverPath, token));
       setRows(list);
       if (tab === 1) setStatus(await request(hook, token));
     } catch (e) {
@@ -171,6 +223,23 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+  async function saveSelection(data: Selection, currentPassword: string) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      setSelection(
+        await request(receiverPath, token, { ...data, currentPassword }),
+      );
+      setNotice(
+        "Receptores guardados. Si cambiaste los tipos de pago disponibles, vuelve a iniciar sesión en el validador.",
+      );
+    } catch (err) {
+      fail(err as Error);
+    } finally {
+      setBusy(false);
+    }
+  }
   const current = status?.actual;
   const active = current && !current.revocadaAt;
   async function save(e: FormEvent<HTMLFormElement>) {
@@ -297,7 +366,15 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
         </div>
       )}
       {!rows && !error && <p>Cargando cuentas…</p>}
-      {rows && tab === 2 && <Actions tenant={tenant} rows={rows} />}
+      {rows && tab === 2 && selection && (
+        <Receivers
+          key={selection.version}
+          rows={rows}
+          initial={selection}
+          onSave={saveSelection}
+          busy={busy}
+        />
+      )}
       {rows && tab === 0 && (
         <div className="bank-grid">
           <section className="panel">

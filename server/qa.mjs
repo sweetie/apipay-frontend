@@ -148,7 +148,7 @@ export function gateway(api = call, settings = config) {
       return;
     }
     const management =
-      /^(GET|POST) \/api\/v1\/(configuraciones-bancarias(?:\/[1-9]\d{0,9}\/rotar)?|credenciales-webhook\/banco-activo(?:\/(?:emitir|revocar))?)$/.exec(
+      /^(GET|POST) \/api\/v1\/(configuraciones-bancarias(?:\/receptores|\/[1-9]\d{0,9}\/rotar)?|credenciales-webhook\/banco-activo(?:\/(?:emitir|revocar))?)$/.exec(
         route,
       );
     if (management) {
@@ -156,6 +156,29 @@ export function gateway(api = call, settings = config) {
       const [, method, path] = management;
       const accounts = "configuraciones-bancarias";
       const webhook = "credenciales-webhook/banco-activo";
+      if (path === accounts + "/receptores") {
+        const fields = [
+          "movil",
+          "webhookMovil",
+          "transferencia",
+          "webhookTransferencia",
+          "version",
+        ];
+        if (method === "POST") {
+          const allowed = [...fields, "currentPassword"];
+          if (
+            Object.keys(body).length !== allowed.length ||
+            !allowed.every((k) => Object.hasOwn(body, k))
+          )
+            throw new Failure(400);
+        }
+        const result = await api(
+          path,
+          token,
+          method === "POST" ? body : undefined,
+        );
+        return Object.fromEntries(fields.map((k) => [k, result[k]]));
+      }
       if (method === "GET") {
         if (path === webhook) {
           const { actual, disponibles, cabecera } = await api(path, token);

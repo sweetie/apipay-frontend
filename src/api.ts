@@ -80,7 +80,9 @@ export async function request(path: string, token?: string, data?: object) {
     throw Error(
       (
         {
-          400: "Revisa los datos ingresados.",
+          400: path.endsWith("/receptores")
+            ? "Verifica el teléfono de 11 dígitos, el documento del receptor y que las cuentas pertenezcan al mismo titular."
+            : "Revisa los datos ingresados.",
           401: "Correo o contraseña incorrectos.",
           403: "No tienes permiso para esta operación.",
           404: "Revisa la sucursal y la configuración del validador.",
@@ -88,7 +90,7 @@ export async function request(path: string, token?: string, data?: object) {
             path === "pagos/validar"
               ? "Existe una consulta anterior. Revisa el historial antes de continuar."
               : "Conflicto de configuración. Actualiza la lista y revisa los datos.",
-          412: "Cambió el proveedor de QA. Cierra la sesión y vuelve a entrar.",
+          412: "Cambió el proveedor o los tipos de pago disponibles. Cierra la sesión y vuelve a entrar.",
           429: "Demasiados intentos. Espera un momento.",
           502: "No se pudo confirmar la respuesta de QA.",
           503: "Servicio no disponible. Revisa la configuración de QA.",
