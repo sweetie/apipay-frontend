@@ -1,0 +1,29 @@
+{
+  "name": "apipay-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "lint": "tsc && prettier --check src test server vite.config.ts",
+    "test": "node --experimental-strip-types --test test/*.test.mjs",
+    "test:e2e": "node test/browser.mjs",
+    "qa": "vite build --mode qa --outDir dist-qa && node server/qa.mjs",
+    "test:webhooks": "vite build --mode qa --outDir dist-qa && node test/webhooks.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "0.546.0",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "5.2.0",
+    "playwright": "1.66.1",
+    "prettier": "3.10.3",
+    "typescript": "5.9.3",
+    "vite": "6.4.3"
+  }
+}
