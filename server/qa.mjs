@@ -148,110 +148,86 @@ export function gateway(api = call, settings = config) {
       return;
     }
     const management =
-      /^(GET|POST) \/api\/v1\/(configuraciones-bancarias(?:\/receptores|\/[1-9]\d{0,9}\/rotar)?|credenciales-webhook\/banco-activo(?:\/(?:emitir|revocar))?)$/.exec(
+      /^(GET|POST) \/api\/v1\/(configuraciones-bancarias\/empresa|credenciales-webhook\/banco-activo(?:\/(?:emitir|revocar))?)$/.exec(
         route,
       );
     if (management) {
       if (!(await checkUser(token, cfg.tenantId)).admin) throw new Failure(403);
       const [, method, path] = management;
-      const accounts = "configuraciones-bancarias";
-      const webhook = "credenciales-webhook/banco-activo";
-      if (path === accounts + "/receptores") {
-        const fields = [
-          "movil",
-          "webhookMovil",
-          "transferencia",
-          "webhookTransferencia",
-          "version",
-        ];
-        if (method === "POST") {
-          const allowed = [...fields, "currentPassword"];
-          if (
-            Object.keys(body).length !== allowed.length ||
-            !allowed.every((k) => Object.hasOwn(body, k))
-          )
-            throw new Failure(400);
-        }
-        const result = await api(
-          path,
-          token,
-          method === "POST" ? body : undefined,
-        );
-        return Object.fromEntries(fields.map((k) => [k, result[k]]));
-      }
-      if (method === "GET") {
-        if (path === webhook) {
-          const { actual, disponibles, cabecera } = await api(path, token);
-          return {
-            actual: actual && {
-              version: actual.version,
-              cuentas: actual.cuentas,
-              revocadaAt: actual.revocadaAt,
-            },
-            disponibles,
-            cabecera,
-          };
-        }
-        if (path !== accounts) throw new Failure(404);
-        const all = [];
-        let cursor = 0;
-        for (;;) {
-          const rows = await api(
-            accounts + "?limit=100" + (cursor ? "&cursor=" + cursor : ""),
-            token,
-          );
-          for (const {
-            id,
-            estado,
-            cuentaId,
-            cuentaReceptor,
-            version,
-          } of rows) {
-            if (
-              !Number.isSafeInteger(id) ||
-              id <= cursor ||
-              !/^\*{4}\d{0,4}$/.test(cuentaReceptor)
-            )
-              throw new Failure(502);
-            all.push({ id, estado, cuentaId, cuentaReceptor, version });
-            cursor = id;
-          }
-          if (rows.length < 100) return all;
-        }
-      }
-      if (path === webhook) throw new Failure(404);
+      const profile = path === "configuraciones-bancarias/empresa";
+      const hook = path === "credenciales-webhook/banco-activo";
       const issue = path.endsWith("/emitir");
-      const keys = [
-        "currentPassword",
-        ...(path === accounts
-          ? [
-              "proveedor",
-              "ambiente",
-              "cuentaReceptor",
-              "identificadorReceptor",
-              "codigoEmpresa",
-              "apiKey",
-            ]
-          : [
-              "version",
-              ...(issue
-                ? ["cuentas"]
-                : path.endsWith("/rotar")
-                  ? ["apiKey"]
-                  : []),
-            ]),
+      if (
+        (method === "GET" && !profile && !hook) ||
+        (method === "POST" && hook)
+      )
+        throw new Failure(404);
+      const fields = [
+        "telefonoMovil",
+        "cuentaReceptor",
+        "codigoEmpresa",
+        "identificadorReceptor",
       ];
-      if (
-        Object.keys(body).length !== keys.length ||
-        !keys.every((key) => Object.hasOwn(body, key))
-      )
-        throw new Failure(400);
-      if (
-        path === accounts &&
-        (body.ambiente !== "QA" || body.proveedor !== "ACTIVO")
-      )
-        throw new Failure(400);
-      const result = await api(path, token, body);
+      if (method === "POST") {
+        const required = [
+          "currentPassword",
+          "version",
+          ...(issue ? ["cuentas"] : []),
+        ];
+        const allowed = profile ? [...required, ...fields, "apiKey"] : required;
+        if (
+          !required.every((k) => Object.hasOwn(body, k)) ||
+          Object.keys(body).some((k) => !allowed.includes(k))
+        )
+          throw new Failure(400);
+      }
+      const result = await api(
+        path,
+        token,
+        method === "POST" ? body : undefined,
+      );
+      if (profile) {
+        const { version, anterior, cuenta } = result;
+        if (!cuenta) return { version, anterior, cuenta: null };
+        if (
+          !fields.every(
+            (k) =>
+              /^\*{4}\d{0,4}$/.test(cuenta[k]) ||
+              /^\*{4}\S{4}$/.test(cuenta[k]),
+          )
+        )
+          throw new Failure(502);
+        const {
+          cuentaId,
+          telefonoMovil,
+          cuentaReceptor,
+          codigoEmpresa,
+          identificadorReceptor,
+        } = cuenta;
+        return {
+          version,
+          anterior,
+          cuenta: {
+            cuentaId,
+            telefonoMovil,
+            cuentaReceptor,
+            codigoEmpresa,
+            identificadorReceptor,
+          },
+        };
+      }
+      if (hook) {
+        const { actual, disponibles, cabecera } = result;
+        return {
+          actual: actual && {
+            version: actual.version,
+            cuentas: actual.cuentas,
+            revocadaAt: actual.revocadaAt,
+          },
+          disponibles,
+          cabecera,
+        };
+      }
       return issue ? { apiKey: result.apiKey } : { ok: true };
     }
     const activity =

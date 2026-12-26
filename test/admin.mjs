@@ -9,25 +9,10 @@ const human = crypto.randomUUID(),
 let rol = "admin",
   tenantId = 3,
   actual = null;
-const banks = "configuraciones-bancarias",
+const banks = "configuraciones-bancarias/empresa",
   hook = "credenciales-webhook/banco-activo";
-let selection = {
-  movil: null,
-  webhookMovil: null,
-  transferencia: null,
-  webhookTransferencia: null,
-  version: "b".repeat(64),
-};
-const rows = [
-  {
-    id: 23,
-    cuentaId: account,
-    estado: "PREPARADA",
-    cuentaReceptor: "****0123",
-    version: "a".repeat(64),
-    apiKey: key,
-  },
-];
+let profile = { cuenta: null, anterior: false, version: "a".repeat(64) };
+const rotated = crypto.randomUUID();
 async function api(path, token, body) {
   if (path === "auth/login") return { accessToken: human, expiresIn: 60 };
   assert.equal(token, human);
@@ -35,36 +20,38 @@ async function api(path, token, body) {
   if (path === "me/sucursales")
     return [{ id: "1", nombre: "Central", activo: true }];
   if (path.includes("me/sucursales/")) return { items: [], anterior: null };
-  if (path === banks + "?limit=100") return rows;
-  if (path === banks + "/receptores") {
+  if (path === banks) {
     if (body) {
-      const { currentPassword, version, ...values } = body;
+      const { currentPassword, version, ...fields } = body;
       assert.equal(currentPassword, password);
-      assert.equal(version, selection.version);
-      assert.deepEqual(values, {
-        movil: 23,
-        webhookMovil: 24,
-        transferencia: 24,
-        webhookTransferencia: null,
-      });
-      selection = { ...values, version: "c".repeat(64) };
+      assert.equal(version, profile.version);
+      if (profile.cuenta) assert.deepEqual(fields, { apiKey: rotated });
+      else
+        assert.deepEqual(fields, {
+          telefonoMovil: "04120000000",
+          cuentaReceptor: "00000000000000000234",
+          codigoEmpresa: "QA",
+          identificadorReceptor: "J2",
+          apiKey: key,
+        });
+      profile = {
+        version: crypto.randomUUID(),
+        anterior: false,
+        cuenta: {
+          cuentaId: account,
+          telefonoMovil: "****0000",
+          cuentaReceptor: "****0234",
+          codigoEmpresa: "****",
+          identificadorReceptor: "****",
+          apiKey: key,
+        },
+      };
     }
-    return selection;
+    return profile;
   }
   if (path === hook)
     return { actual, disponibles: [account], cabecera: "x-test" };
   assert.equal(body.currentPassword, password);
-  if (path === banks) {
-    assert.equal(body.ambiente, "QA");
-    assert.equal(body.apiKey, key);
-    rows.push({
-      ...rows[0],
-      id: 24,
-      cuentaReceptor: "****0234",
-      cuentaId: crypto.randomUUID(),
-    });
-    return rows[1];
-  }
   if (path === hook + "/emitir") {
     assert.deepEqual(body.cuentas, [account]);
     assert.equal(body.version, 0);
@@ -79,7 +66,7 @@ const { accessToken } = await dispatch("POST /api/v1/auth/login", undefined, {
   password,
 });
 const list = () => dispatch("GET /api/v1/" + banks, accessToken);
-assert.equal((await list())[0].apiKey, undefined);
+assert.equal((await list()).cuenta, null);
 rol = "cajero";
 await assert.rejects(list, { status: 403 });
 rol = "admin";
@@ -105,6 +92,7 @@ try {
   await click("Iniciar sesión");
   await click("Administración bancaria");
   for (const [name, value] of Object.entries({
+    telefonoMovil: "04120000000",
     cuentaReceptor: "00000000000000000234",
     identificadorReceptor: "J2",
     codigoEmpresa: "QA",
@@ -113,23 +101,22 @@ try {
   }))
     await page.locator('[name="' + name + '"]').fill(value);
   await click("Guardar configuración");
-  await page.getByText(/0234/).waitFor();
-  await click("Receptores");
-  await page.locator("select").nth(0).selectOption("23");
-  await page.locator("select").nth(1).selectOption("24");
-  await page.locator("select").nth(2).selectOption("24");
-  await page.locator("[name=currentPassword]").fill(password);
-  await click("Guardar receptores");
-  await page.getByText(/Receptores guardados/).waitFor();
-  await click("Cuentas");
-  await click("Receptores");
-  await page.locator("select").first().waitFor();
-  assert.deepEqual(
-    await page
-      .locator("select")
-      .evaluateAll((items) => items.map((item) => item.value)),
-    ["23", "24", "24", ""],
+  await page.getByText(/Datos guardados/).waitFor();
+  assert.equal((await list()).cuenta.apiKey, undefined);
+  assert.equal(
+    await page.getByRole("button", { name: "Receptores" }).count(),
+    0,
   );
+  await page.getByPlaceholder("****0234").waitFor();
+  await page.getByPlaceholder("****0000").waitFor();
+  assert.equal(await page.locator("[name=apiKey]").inputValue(), "");
+  await page.locator("[name=apiKey]").fill(rotated);
+  await page.locator("[name=currentPassword]").fill(password);
+  const response = page.waitForResponse(
+    (r) => r.url().endsWith("/empresa") && r.request().method() === "POST",
+  );
+  await click("Guardar configuración");
+  assert.equal((await response).status(), 200);
   await page.setViewportSize({ width: 375, height: 780 });
   assert.ok(
     await page.evaluate(
@@ -137,7 +124,7 @@ try {
     ),
   );
   await click("Webhook");
-  await page.getByRole("checkbox").check();
+  await page.getByText(/0234/).waitFor();
   await page.locator("[name=currentPassword]").fill(password);
   await click("Generar clave");
   await page.getByText("Ocultar definitivamente").waitFor();

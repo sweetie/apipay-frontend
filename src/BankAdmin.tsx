@@ -1,12 +1,16 @@
 import { useState, useEffect, useCallback, type FormEvent } from "react";
 import { ArrowLeft, Copy, Landmark } from "lucide-react";
 import { request, Expired } from "./api";
-type Account = {
-  id: number;
-  cuentaId: string;
-  cuentaReceptor: string;
-  estado: string;
+type Profile = {
   version: string;
+  anterior: boolean;
+  cuenta: null | {
+    cuentaId: string;
+    telefonoMovil: string;
+    cuentaReceptor: string;
+    identificadorReceptor: string;
+    codigoEmpresa: string;
+  };
 };
 type Hook = {
   cabecera: string;
@@ -17,9 +21,9 @@ type Hook = {
     revocadaAt: string | null;
   };
 };
-const banks = "configuraciones-bancarias",
+const banks = "configuraciones-bancarias/empresa",
   hook = "credenciales-webhook/banco-activo";
-const tabs = ["Cuentas", "Webhook", "Receptores"];
+const tabs = ["Datos bancarios", "Webhook"];
 function Value({ label, value }: { label: string; value: string }) {
   const [message, set] = useState("");
   return (
@@ -48,140 +52,6 @@ function Value({ label, value }: { label: string; value: string }) {
     </div>
   );
 }
-const receiverPath = banks + "/receptores";
-type Selection = {
-  movil: number | null;
-  webhookMovil: number | null;
-  transferencia: number | null;
-  webhookTransferencia: number | null;
-  version: string;
-};
-function Receivers({
-  rows,
-  initial,
-  onSave,
-  busy,
-}: {
-  rows: Account[];
-  initial: Selection;
-  onSave: (data: Selection, password: string) => Promise<void>;
-  busy: boolean;
-}) {
-  const [choice, setChoice] = useState(initial);
-  const methods = [
-    ["Pago móvil", "movil", "webhookMovil"],
-    ["Transferencia", "transferencia", "webhookTransferencia"],
-  ] as const;
-  const changed = methods.some(
-    ([, id, hookId]) =>
-      choice[id] !== initial[id] || choice[hookId] !== initial[hookId],
-  );
-  return (
-    <form
-      className="panel"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (!changed || busy) return;
-        if (
-          !choice.movil &&
-          !choice.transferencia &&
-          !confirm(
-            "La empresa quedará sin métodos de validación bancaria. ¿Continuar?",
-          )
-        )
-          return;
-        const password = e.currentTarget.querySelector<HTMLInputElement>(
-          "[name=currentPassword]",
-        )!;
-        const value = password.value;
-        password.value = "";
-        void onSave(choice, value);
-      }}
-    >
-      <fieldset disabled={busy}>
-        <h2>Receptores por tipo de pago</h2>
-        <p>
-          Elige el teléfono para pago móvil y la cuenta para transferencias. Si
-          el banco informa el abono en otra cuenta del mismo titular,
-          selecciónala en la segunda columna.
-        </p>
-        {!rows.length && (
-          <p>Registra primero un teléfono o una cuenta en Cuentas.</p>
-        )}
-        {methods.map(([name, id, hookId]) => {
-          const selected = rows.find((r) => r.id === choice[id]);
-          return (
-            <div className="bank-pair" key={id}>
-              <label>
-                {name}
-                <select
-                  value={choice[id] ?? ""}
-                  onChange={(e) =>
-                    setChoice({
-                      ...choice,
-                      [id]: Number(e.target.value) || null,
-                      [hookId]: null,
-                    })
-                  }
-                >
-                  <option value="">Sin configurar</option>
-                  {rows
-                    .filter(
-                      (r) => r.estado === "PREPARADA" || r.id === choice[id],
-                    )
-                    .map((r) => (
-                      <option
-                        key={r.id}
-                        value={r.id}
-                        disabled={r.estado !== "PREPARADA"}
-                      >
-                        {r.cuentaReceptor} · #{r.id}
-                        {r.estado === "PREPARADA" ? "" : " · Sin clave"}
-                      </option>
-                    ))}
-                </select>
-              </label>
-              <label>
-                Cuenta del webhook · {name.toLowerCase()}
-                <select
-                  disabled={!selected}
-                  value={choice[hookId] ?? ""}
-                  onChange={(e) =>
-                    setChoice({
-                      ...choice,
-                      [hookId]: Number(e.target.value) || null,
-                    })
-                  }
-                >
-                  <option value="">La misma del validador</option>
-                  {rows
-                    .filter(
-                      (r) => r.cuentaId && r.cuentaId !== selected?.cuentaId,
-                    )
-                    .map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.cuentaReceptor} · #{r.id}
-                      </option>
-                    ))}
-                </select>
-              </label>
-            </div>
-          );
-        })}
-        <p>
-          La selección se aplica a todas las sucursales de esta empresa. En
-          Webhook, autoriza las cuentas que recibirán los abonos.
-        </p>
-        <div className="bank-pair">
-          <Password />
-          <button className="primary" disabled={!changed}>
-            Guardar receptores
-          </button>
-        </div>
-      </fieldset>
-    </form>
-  );
-}
 type Props = {
   token: string;
   tenant: number;
@@ -191,10 +61,8 @@ type Props = {
 };
 export function BankAdmin({ token, tenant, back, close, exit }: Props) {
   const [tab, select] = useState(0),
-    [rows, setRows] = useState<Account[]>(),
-    [selection, setSelection] = useState<Selection>(),
+    [profile, setProfile] = useState<Profile>(),
     [status, setStatus] = useState<Hook>(),
-    [rotate, setRotate] = useState<Account>(),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [notice, setNotice] = useState(""),
@@ -206,77 +74,83 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
     },
     [exit],
   );
-  const refresh = useCallback(async () => {
-    setError("");
-    setRows(undefined);
-    setStatus(undefined);
-    setSelection(undefined);
-    try {
-      const list = await request(banks, token);
-      if (tab === 2) setSelection(await request(receiverPath, token));
-      setRows(list);
-      if (tab === 1) setStatus(await request(hook, token));
-    } catch (e) {
-      fail(e as Error);
-    }
-  }, [token, fail, tab]);
+  const [reload, retry] = useState(0);
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-  async function saveSelection(data: Selection, currentPassword: string) {
-    setBusy(true);
+    let active = true;
     setError("");
-    setNotice("");
-    try {
-      setSelection(
-        await request(receiverPath, token, { ...data, currentPassword }),
-      );
-      setNotice(
-        "Receptores guardados. Si cambiaste los tipos de pago disponibles, vuelve a iniciar sesión en el validador.",
-      );
-    } catch (err) {
-      fail(err as Error);
-    } finally {
-      setBusy(false);
-    }
-  }
+    setProfile(undefined);
+    setStatus(undefined);
+    Promise.all([
+      request(banks, token),
+      tab === 1 ? request(hook, token) : undefined,
+    ])
+      .then(([data, webhook]) => {
+        if (active) {
+          setProfile(data);
+          setStatus(webhook);
+        }
+      })
+      .catch((e) => {
+        if (active) fail(e);
+      });
+    return () => {
+      active = false;
+    };
+  }, [token, tab, fail, reload]);
+  const account = profile?.cuenta;
   const current = status?.actual;
   const active = current && !current.revocadaAt;
+  const authorized = account && status?.disponibles.includes(account.cuentaId);
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!profile || busy) return;
     const form = e.currentTarget,
       data = new FormData(form);
     const revoke =
       (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") ===
       "revoke";
+    const changes = Object.fromEntries(
+      [...data.entries()].filter(
+        ([name, value]) => name !== "currentPassword" && value !== "",
+      ),
+    );
+    if (tab === 0 && !Object.keys(changes).length) {
+      setError("Indica al menos un cambio.");
+      return;
+    }
+    if (
+      tab === 0 &&
+      profile.anterior &&
+      !confirm(
+        "Esto sustituye la selección anterior de pago móvil y transferencia. ¿Continuar?",
+      )
+    )
+      return;
+    if (
+      tab === 0 &&
+      account &&
+      changes.cuentaReceptor &&
+      !confirm(
+        "Si la cuenta cambia, se retirará la clave del validador de la cuenta anterior. ¿Continuar?",
+      )
+    )
+      return;
     if (
       tab === 1 &&
       active &&
-      !confirm("La clave actual dejará de funcionar. ¿Continuar?")
+      !confirm("La clave actual del webhook dejará de funcionar. ¿Continuar?")
     )
       return;
-    const currentPassword = data.get("currentPassword"),
-      apiKey = data.get("apiKey");
-    const path =
-      tab === 1
-        ? hook + (revoke ? "/revocar" : "/emitir")
-        : rotate
-          ? banks + "/" + rotate.id + "/rotar"
-          : banks;
+    const currentPassword = data.get("currentPassword");
+    const path = tab === 1 ? hook + (revoke ? "/revocar" : "/emitir") : banks;
     const payload =
       tab === 1
         ? {
             currentPassword,
             version: current?.version ?? 0,
-            ...(revoke ? {} : { cuentas: data.getAll("cuentas") }),
+            ...(revoke ? {} : { cuentas: [account?.cuentaId] }),
           }
-        : rotate
-          ? { currentPassword, apiKey, version: rotate.version }
-          : {
-              ...Object.fromEntries(data),
-              proveedor: "ACTIVO",
-              ambiente: "QA",
-            };
+        : { ...changes, currentPassword, version: profile.version };
     setBusy(true);
     setNotice("");
     setError("");
@@ -286,30 +160,27 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
       .forEach((i) => (i.value = ""));
     try {
       const result = await request(path, token, payload);
-      if (result.apiKey) setKey(result.apiKey);
-      setNotice(
-        tab === 1
-          ? revoke
-            ? "Clave revocada."
-            : "Clave emitida. Guárdala ahora. Solo se muestra una vez."
-          : "Configuración guardada.",
-      );
       form.reset();
-      setRotate(undefined);
-      await refresh();
+      if (tab === 0) {
+        setProfile(result);
+        setNotice(
+          "Datos guardados. Pago móvil y transferencia comparten la clave del validador.",
+        );
+      } else {
+        if (result.apiKey) setKey(result.apiKey);
+        setNotice(
+          revoke
+            ? "Clave revocada."
+            : "Guarda la clave del webhook ahora. Solo se muestra una vez.",
+        );
+        retry((n) => n + 1);
+      }
     } catch (err) {
       fail(err as Error);
     } finally {
       setBusy(false);
     }
   }
-  const available = Array.from(
-    new Map(
-      rows
-        ?.filter((r) => status?.disponibles.includes(r.cuentaId))
-        .map((r) => [r.cuentaId, r]),
-    ).values(),
-  );
   return (
     <main className="wrap banking">
       <nav>
@@ -333,10 +204,11 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
             disabled={busy}
             onClick={() => {
               if (i !== tab) {
-                setRows(undefined);
+                setProfile(undefined);
+                setStatus(undefined);
                 setKey("");
                 setNotice("");
-                setRotate(undefined);
+
                 select(i);
               }
             }}
@@ -357,101 +229,118 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
           {error}{" "}
           <button
             onClick={() => {
-              setRotate(undefined);
-              void refresh();
+              retry((n) => n + 1);
             }}
           >
             Actualizar
           </button>
         </div>
       )}
-      {!rows && !error && <p>Cargando cuentas…</p>}
-      {rows && tab === 2 && selection && (
-        <Receivers
-          key={selection.version}
-          rows={rows}
-          initial={selection}
-          onSave={saveSelection}
-          busy={busy}
-        />
-      )}
-      {rows && tab === 0 && (
-        <div className="bank-grid">
-          <section className="panel">
-            <h2>Cuentas receptoras</h2>
+      {!profile && !error && <p>Cargando datos bancarios…</p>}
+      {profile && tab === 0 && (
+        <form className="panel" onSubmit={save} autoComplete="off">
+          <fieldset disabled={busy}>
+            <h2>
+              <Landmark size={19} /> Banco Activo
+            </h2>
             <p>
-              Usa el teléfono para pago móvil o el número de cuenta para
-              transferencias.
+              Registra los datos afiliados al banco. ApiPay usará la misma clave
+              para validar pagos de todas las sucursales.
             </p>
-            {!rows.length && <p>Aún no hay cuentas registradas.</p>}
-            {rows.map((r) => (
-              <div className="bank-item" key={r.id}>
-                <Landmark size={20} />
-                <div>
-                  <strong>
-                    {r.cuentaReceptor} · #{r.id}
-                  </strong>
-                  <p>
-                    {r.estado === "PREPARADA" ? "Clave guardada" : "Sin clave"}
-                  </p>
-                </div>
-                <button disabled={busy} onClick={() => setRotate(r)}>
-                  Cambiar clave
-                </button>
-              </div>
-            ))}
-          </section>
-          <form className="panel" key={rotate?.id ?? 0} onSubmit={save}>
-            <fieldset disabled={busy}>
-              <h2>
-                {rotate ? "Cambiar clave · #" + rotate.id : "Registrar cuenta"}
-              </h2>
-              {!rotate && (
-                <>
-                  <label>
-                    Teléfono o cuenta receptora
-                    <input
-                      name="cuentaReceptor"
-                      required
-                      inputMode="numeric"
-                      pattern="[0-9]{1,20}"
-                    />
-                  </label>
-                  <label>
-                    Documento del receptor
-                    <input
-                      name="identificadorReceptor"
-                      required
-                      maxLength={20}
-                      placeholder="RIF o cédula con letra"
-                    />
-                  </label>
-                  <label>
-                    Código de empresa del banco
-                    <input name="codigoEmpresa" required maxLength={50} />
-                  </label>
-                </>
-              )}
+            {profile.anterior && (
+              <p role="alert">
+                Hay receptores configurados por separado. Al guardar se
+                reemplazará su selección por esta cuenta.
+              </p>
+            )}
+            {account && (
+              <p>
+                Los datos guardados se muestran enmascarados. Completa solo los
+                campos que quieras cambiar.
+              </p>
+            )}
+            <div className="bank-pair">
+              <label>
+                RIF o documento del receptor
+                <input
+                  name="identificadorReceptor"
+                  required={!account}
+                  placeholder={
+                    account?.identificadorReceptor ?? "Ej. J123456789"
+                  }
+                  pattern="[VEPJGC][0-9]{1,9}"
+                  title="Letra mayúscula seguida de hasta nueve dígitos, sin guiones"
+                />
+              </label>
+              <label>
+                Código de empresa del banco
+                <input
+                  name="codigoEmpresa"
+                  required={!account}
+                  maxLength={50}
+                  placeholder={
+                    account?.codigoEmpresa ?? "Asignado por Banco Activo"
+                  }
+                />
+              </label>
+            </div>
+            <div className="bank-pair">
+              <label>
+                Teléfono de pago móvil
+                <input
+                  name="telefonoMovil"
+                  required={!account}
+                  inputMode="numeric"
+                  pattern="0[0-9]{10}"
+                  title="11 dígitos, comenzando por 0"
+                  placeholder={account?.telefonoMovil ?? "11 dígitos"}
+                />
+              </label>
+              <label>
+                Cuenta bancaria
+                <input
+                  name="cuentaReceptor"
+                  required={!account}
+                  inputMode="numeric"
+                  pattern="[0-9]{20}"
+                  title="20 dígitos sin espacios"
+                  placeholder={account?.cuentaReceptor ?? "20 dígitos"}
+                />
+              </label>
+            </div>
+            <p>
+              ApiPay usa la cuenta bancaria para transferencias y para conciliar
+              los avisos del webhook de ambos tipos de pago.
+            </p>
+            <div className="bank-pair">
               <label>
                 API Key del validador
                 <input
-                  type="password"
-                  autoComplete="new-password"
-                  required
                   name="apiKey"
+                  type="password"
+                  required={!account}
+                  autoComplete="new-password"
                   maxLength={4096}
+                  placeholder={
+                    account
+                      ? "Dejar vacío para mantener la clave"
+                      : "Entregada por Banco Activo"
+                  }
                 />
               </label>
               <Password />
-              <button className="primary">Guardar configuración</button>
-              {rotate && (
-                <button type="button" onClick={() => setRotate(undefined)}>
-                  Cancelar
-                </button>
-              )}
-            </fieldset>
-          </form>
-        </div>
+            </div>
+            {account && (
+              <p>
+                Si cambias de cuenta, revoca primero la clave del webhook y
+                vuelve a ingresar la API Key del banco.
+              </p>
+            )}
+            <button className="primary">
+              {busy ? "Guardando…" : "Guardar configuración"}
+            </button>
+          </fieldset>
+        </form>
       )}
       {tab === 1 && status && (
         <div className="bank-grid">
@@ -474,21 +363,20 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
                   ? "Clave vigente · v" + current.version
                   : "Emitir clave"}
               </h2>
-              <p>Selecciona las cuentas que recibirán abonos.</p>
-              {available.map((r) => (
-                <label key={r.cuentaId}>
-                  <input
-                    type="checkbox"
-                    name="cuentas"
-                    value={r.cuentaId}
-                    defaultChecked={current?.cuentas.includes(r.cuentaId)}
-                  />
-                  {r.cuentaReceptor} · #{r.id}
-                </label>
-              ))}
-              {!available.length && <p>Primero registra una cuenta.</p>}
-              {(!!available.length || active) && <Password />}
-              {!!available.length && (
+              <p>
+                ApiPay genera esta clave para que el banco envíe avisos. Es
+                independiente de la API Key del validador.
+              </p>
+              {account && (
+                <p>
+                  Cuenta bancaria <strong>{account.cuentaReceptor}</strong>
+                </p>
+              )}
+              {!authorized && (
+                <p>Guarda primero la configuración en Datos bancarios.</p>
+              )}
+              {(authorized || active) && <Password />}
+              {authorized && (
                 <button className="primary">
                   {active ? "Reemplazar clave" : "Generar clave"}
                 </button>
