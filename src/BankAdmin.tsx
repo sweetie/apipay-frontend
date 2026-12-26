@@ -134,7 +134,7 @@ export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
       account &&
       changes.cuentaReceptor &&
       !confirm(
-        "Si la cuenta cambia, se retirará la clave del validador de la cuenta anterior. ¿Continuar?",
+        "Pago móvil y transferencia quedarán asociados a la nueva cuenta. ¿Continuar?",
       )
     )
       return;
@@ -343,11 +343,11 @@ export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
                 <input
                   name="apiKey"
                   type="password"
-                  required={!account || editingAccount}
+                  required={!account}
                   autoComplete="new-password"
                   maxLength={4096}
                   placeholder={
-                    account && !editingAccount
+                    account
                       ? "Dejar vacío para mantener la clave"
                       : "Entregada por Banco Activo"
                   }
@@ -357,9 +357,8 @@ export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
             </div>
             {account && editingAccount && (
               <p>
-                Para cambiar la cuenta, vuelve a ingresar la API Key del banco.
-                Si tienes una clave de webhook activa, revócala primero en
-                Webhook.
+                Deja la API Key vacía para conservar la clave de la empresa. Si
+                tienes una clave de webhook activa, revócala primero en Webhook.
               </p>
             )}
             <button className="primary">

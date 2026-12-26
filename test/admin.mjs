@@ -28,7 +28,6 @@ async function api(path, token, body) {
       if (profile.cuenta && fields.cuentaReceptor)
         assert.deepEqual(fields, {
           cuentaReceptor: "00000000000000000567",
-          apiKey: key,
         });
       else if (profile.cuenta) assert.deepEqual(fields, { apiKey: rotated });
       else
@@ -123,7 +122,7 @@ try {
     await page
       .locator("[name=apiKey]")
       .evaluate((i) => i.validity.valueMissing),
-    true,
+    false,
   );
   await click("Cancelar cambio");
   assert.equal(await input.count(), 0);
@@ -144,7 +143,7 @@ try {
   );
   await click("Cambiar cuenta");
   await input.fill("00000000000000000567");
-  await page.locator("[name=apiKey]").fill(key);
+  assert.equal(await page.locator("[name=apiKey]").inputValue(), "");
   await page.locator("[name=currentPassword]").fill(password);
   page.once("dialog", (d) => d.accept());
   await click("Guardar configuración");

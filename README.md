@@ -91,7 +91,7 @@ La guía de configuración está en ops/qa-7g.md del backend. Con `npm run test:
 
 Con `npm run qa`, entrar como administrador y abrir **Administración bancaria** en el validador. El servidor local revalida el rol y la empresa en cada operación. Los cambios requieren la contraseña personal de ApiPay.
 
-- **Datos bancarios** guarda una única configuración para todas las sucursales. Banco Activo entrega la API Key del validador y el código de empresa. El administrador registra esos datos junto con el documento, el teléfono y la cuenta. Pago móvil usa el teléfono y transferencia usa la cuenta. Para rotar la clave, completar únicamente la nueva API Key y la contraseña personal.
+- **Datos bancarios** guarda una única configuración para todas las sucursales. Banco Activo entrega la API Key del validador y el código de empresa. El administrador registra esos datos junto con el documento, el teléfono y la cuenta. Pago móvil usa el teléfono y transferencia usa la cuenta. Al cambiar la cuenta bancaria, dejar la API Key vacía para conservar la clave de ambos métodos. Para rotar la clave, completar únicamente la nueva API Key y la contraseña personal.
 - **Webhook** permite generar, reemplazar o revocar la clave que ApiPay entrega al banco. Se muestra una sola vez. El banco debe reportar la cuenta registrada para ambos tipos de pago. Si se cambia de cuenta, revocar primero la clave del webhook y emitir otra tras guardar.
 
 Aplicar el SQL 0012 tras 0011 y desplegar el backend compatible antes de usar esta pantalla. Ver ops/qa/banco-actions.md del backend. Ejecutar npm run test:admin para comprobar el formulario con datos ficticios.
