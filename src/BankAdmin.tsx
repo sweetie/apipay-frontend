@@ -53,13 +53,15 @@ function Value({ label, value }: { label: string; value: string }) {
   );
 }
 type Props = {
+  email: string;
   token: string;
   tenant: number;
   back?: () => void;
   close: () => void;
   exit: (message: string) => void;
 };
-export function BankAdmin({ token, tenant, back, close, exit }: Props) {
+export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
+  const [editingAccount, editAccount] = useState(false);
   const [tab, select] = useState(0),
     [profile, setProfile] = useState<Profile>(),
     [status, setStatus] = useState<Hook>(),
@@ -78,6 +80,7 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
   useEffect(() => {
     let active = true;
     setError("");
+    editAccount(false);
     setProfile(undefined);
     setStatus(undefined);
     Promise.all([
@@ -162,6 +165,7 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
       const result = await request(path, token, payload);
       form.reset();
       if (tab === 0) {
+        editAccount(false);
         setProfile(result);
         setNotice(
           "Datos guardados. Pago móvil y transferencia comparten la clave del validador.",
@@ -204,6 +208,7 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
             disabled={busy}
             onClick={() => {
               if (i !== tab) {
+                editAccount(false);
                 setProfile(undefined);
                 setStatus(undefined);
                 setKey("");
@@ -296,17 +301,37 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
                   placeholder={account?.telefonoMovil ?? "11 dígitos"}
                 />
               </label>
-              <label>
-                Cuenta bancaria
-                <input
-                  name="cuentaReceptor"
-                  required={!account}
-                  inputMode="numeric"
-                  pattern="[0-9]{20}"
-                  title="20 dígitos sin espacios"
-                  placeholder={account?.cuentaReceptor ?? "20 dígitos"}
-                />
-              </label>
+              <div className="bank-value">
+                {account && (
+                  <div>
+                    <strong>Cuenta guardada {account.cuentaReceptor}</strong>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        editAccount(!editingAccount);
+                        setNotice("");
+                        setError("");
+                      }}
+                    >
+                      {editingAccount ? "Cancelar cambio" : "Cambiar cuenta"}
+                    </button>
+                  </div>
+                )}
+                {(!account || editingAccount) && (
+                  <label>
+                    {account ? "Nueva cuenta bancaria" : "Cuenta bancaria"}
+                    <input
+                      name="cuentaReceptor"
+                      autoComplete="off"
+                      required
+                      inputMode="numeric"
+                      pattern="[0-9]{20}"
+                      title="20 dígitos sin espacios"
+                      placeholder="20 dígitos sin espacios"
+                    />
+                  </label>
+                )}
+              </div>
             </div>
             <p>
               ApiPay usa la cuenta bancaria para transferencias y para conciliar
@@ -318,22 +343,23 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
                 <input
                   name="apiKey"
                   type="password"
-                  required={!account}
+                  required={!account || editingAccount}
                   autoComplete="new-password"
                   maxLength={4096}
                   placeholder={
-                    account
+                    account && !editingAccount
                       ? "Dejar vacío para mantener la clave"
                       : "Entregada por Banco Activo"
                   }
                 />
               </label>
-              <Password />
+              <Password email={email} />
             </div>
-            {account && (
+            {account && editingAccount && (
               <p>
-                Si cambias de cuenta, revoca primero la clave del webhook y
-                vuelve a ingresar la API Key del banco.
+                Para cambiar la cuenta, vuelve a ingresar la API Key del banco.
+                Si tienes una clave de webhook activa, revócala primero en
+                Webhook.
               </p>
             )}
             <button className="primary">
@@ -375,7 +401,7 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
               {!authorized && (
                 <p>Guarda primero la configuración en Datos bancarios.</p>
               )}
-              {(authorized || active) && <Password />}
+              {(authorized || active) && <Password email={email} />}
               {authorized && (
                 <button className="primary">
                   {active ? "Reemplazar clave" : "Generar clave"}
@@ -389,16 +415,26 @@ export function BankAdmin({ token, tenant, back, close, exit }: Props) {
     </main>
   );
 }
-function Password() {
+function Password({ email }: { email: string }) {
   return (
-    <label>
-      Tu contraseña de ApiPay
+    <>
+      {" "}
       <input
-        required
-        name="currentPassword"
-        autoComplete="current-password"
-        type="password"
-      />
-    </label>
+        hidden
+        type="text"
+        autoComplete="username"
+        value={email}
+        readOnly
+      />{" "}
+      <label>
+        Tu contraseña de ApiPay
+        <input
+          required
+          name="currentPassword"
+          autoComplete="current-password"
+          type="password"
+        />
+      </label>
+    </>
   );
 }

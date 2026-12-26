@@ -25,7 +25,12 @@ async function api(path, token, body) {
       const { currentPassword, version, ...fields } = body;
       assert.equal(currentPassword, password);
       assert.equal(version, profile.version);
-      if (profile.cuenta) assert.deepEqual(fields, { apiKey: rotated });
+      if (profile.cuenta && fields.cuentaReceptor)
+        assert.deepEqual(fields, {
+          cuentaReceptor: "00000000000000000567",
+          apiKey: key,
+        });
+      else if (profile.cuenta) assert.deepEqual(fields, { apiKey: rotated });
       else
         assert.deepEqual(fields, {
           telefonoMovil: "04120000000",
@@ -40,7 +45,7 @@ async function api(path, token, body) {
         cuenta: {
           cuentaId: account,
           telefonoMovil: "****0000",
-          cuentaReceptor: "****0234",
+          cuentaReceptor: "****" + (fields.cuentaReceptor?.slice(-4) ?? "0234"),
           codigoEmpresa: "****",
           identificadorReceptor: "****",
           apiKey: key,
@@ -107,7 +112,21 @@ try {
     await page.getByRole("button", { name: "Receptores" }).count(),
     0,
   );
-  await page.getByPlaceholder("****0234").waitFor();
+  await page.getByText("Cuenta guardada ****0234").waitFor();
+  const input = page.locator("[name=cuentaReceptor]");
+  assert.equal(await input.count(), 0);
+  await click("Cambiar cuenta");
+  await input.fill("usuario@example.invalid");
+  assert.equal(await input.evaluate((i) => i.validity.patternMismatch), true);
+  await input.fill("00000000000000000567");
+  assert.equal(
+    await page
+      .locator("[name=apiKey]")
+      .evaluate((i) => i.validity.valueMissing),
+    true,
+  );
+  await click("Cancelar cambio");
+  assert.equal(await input.count(), 0);
   await page.getByPlaceholder("****0000").waitFor();
   assert.equal(await page.locator("[name=apiKey]").inputValue(), "");
   await page.locator("[name=apiKey]").fill(rotated);
@@ -123,8 +142,16 @@ try {
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   );
+  await click("Cambiar cuenta");
+  await input.fill("00000000000000000567");
+  await page.locator("[name=apiKey]").fill(key);
+  await page.locator("[name=currentPassword]").fill(password);
+  page.once("dialog", (d) => d.accept());
+  await click("Guardar configuración");
+  await page.getByText("Cuenta guardada ****0567").waitFor();
+  assert.equal(await input.count(), 0);
   await click("Webhook");
-  await page.getByText(/0234/).waitFor();
+  await page.getByText(/0567/).waitFor();
   await page.locator("[name=currentPassword]").fill(password);
   await click("Generar clave");
   await page.getByText("Ocultar definitivamente").waitFor();

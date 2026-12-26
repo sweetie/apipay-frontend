@@ -221,6 +221,7 @@ function Workspace({
   if (manage && canManage)
     return (
       <BankAdmin
+        email={session.email}
         token={session.token!}
         tenant={canManage}
         back={branch ? () => setManage(false) : undefined}
