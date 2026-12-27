@@ -1,0 +1,15 @@
+[Unit]
+Description=Compilar y activar cambios de Ferozo Git para pagos QA
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=pagos-build
+Group=pagos-qa
+Environment=PATH=/opt/pagos-node/bin:/usr/bin:/bin
+EnvironmentFile=/etc/pagos-web/source.env
+WorkingDirectory=/var/lib/pagos-web
+ExecStart=/opt/pagos-node/bin/node /etc/pagos-web/publicar.mjs
+TimeoutStartSec=15min
+UMask=0027
+PrivateTmp=true

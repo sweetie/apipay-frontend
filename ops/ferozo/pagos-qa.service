@@ -1,0 +1,20 @@
+[Unit]
+Description=ApiPay Web QA
+After=network.target
+
+[Service]
+User=pagos-qa
+Group=pagos-qa
+WorkingDirectory=/var/lib/pagos-web/current
+Environment=APIPAY_QA_CONFIG=/etc/pagos-web/qa.json
+ExecStart=/opt/pagos-node/bin/node server/qa.mjs --ferozo
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

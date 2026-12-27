@@ -45,6 +45,10 @@ npm run test:e2e
 
 Lint comprueba tipos y formato. Las pruebas E2E usan Playwright con Google Chrome instalado y respuestas HTTP interceptadas. Se verificaron localmente compilación, cuatro pruebas unitarias y ambos flujos en 1440 y 375 píxeles. Queda pendiente la integración con una instancia MySQL efímera y una cuenta de prueba. No se ejecutó CI.
 
+## Publicar en pagos-qa.mascialab.com
+
+Sigue la [guía de Ferozo Git y despliegue automático](ops/ferozo/README.md). El modo publicado usa HTTPS y conserva las credenciales técnicas en el VPS.
+
 ## DonWeb QA
 
 El modo QA usa un servidor local independiente en 127.0.0.1, puerto 5181. Mantén el modo local de Vite en el puerto 5180. El servidor de QA solo llama al dominio HTTPS apipay-qa.mascialab.com y consulta el proveedor habilitado por el backend al iniciar sesión. La demo local y el simulador siguen disponibles para datos ficticios.
