@@ -1,3 +1,4 @@
+import { version } from "../package.json";
 import { BankAdmin } from "./BankAdmin";
 import { useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
@@ -106,7 +107,7 @@ function App() {
           <span className="tag">
             <FlaskConical size={15} />
             {import.meta.env.MODE === "qa"
-              ? "DonWeb · QA"
+              ? `DonWeb · QA · v${version}`
               : "Entorno de pruebas"}
           </span>
           <h2>Iniciar sesión</h2>
