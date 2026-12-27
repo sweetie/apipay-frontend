@@ -1,0 +1,1 @@
+pagos-build ALL=(root) NOPASSWD: /usr/bin/systemctl restart pagos-qa.service

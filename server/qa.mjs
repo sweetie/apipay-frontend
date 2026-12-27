@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
-const host = "127.0.0.1:5181";
+const publicOrigin = "https://pagos-qa.mascialab.com";
 const base = "https://apipay-qa.mascialab.com/api/v1/";
 class Failure extends Error {
   constructor(status) {
@@ -333,9 +333,10 @@ async function readBody(req) {
     throw new Failure(400);
   }
 }
-export function server(dispatch = gateway()) {
+export function server(dispatch = gateway(), hosted = false) {
   return createServer(async (req, res) => {
     const localHost = "127.0.0.1:" + req.socket.localPort;
+    const origin = hosted ? publicOrigin : "http://" + localHost;
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader(
@@ -345,11 +346,12 @@ export function server(dispatch = gateway()) {
     try {
       if (
         req.headers.host !== localHost ||
-        (req.headers.origin && req.headers.origin !== "http://" + localHost)
+        (req.headers.origin !== undefined && req.headers.origin !== origin) ||
+        (hosted && req.method === "POST" && !req.headers.origin)
       )
         throw new Failure(403);
       if (
-        req.method === "GET" &&
+        (req.method === "GET" || req.method === "HEAD") &&
         (req.url === "/" || /^\/assets\/[\w-]+\.(css|js)$/.test(req.url))
       ) {
         const asset = req.url === "/" ? "/index.html" : req.url;
@@ -401,7 +403,25 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  server().listen(5181, "127.0.0.1", () =>
-    console.log("ApiPay QA · http://" + host),
+  const hosted = process.argv[2] === "--ferozo";
+  if (hosted) {
+    try {
+      if (!process.env.APIPAY_QA_CONFIG) throw new Failure(503);
+      const { clientId, clientSecret } = await config();
+      if (
+        ![clientId, clientSecret].every(
+          (v) => typeof v === "string" && v.trim(),
+        )
+      )
+        throw new Failure(503);
+    } catch {
+      console.error("Configuración privada de pagos QA ausente o inválida.");
+      process.exit(1);
+    }
+  }
+  server(gateway(), hosted).listen(5181, "127.0.0.1", () =>
+    console.log(
+      hosted ? "ApiPay QA · Ferozo" : "ApiPay QA · http://127.0.0.1:5181",
+    ),
   );
 }

@@ -9,7 +9,8 @@
     "lint": "tsc && prettier --check src test server vite.config.ts",
     "test": "node --experimental-strip-types --test test/*.test.mjs",
     "test:e2e": "node test/browser.mjs",
-    "qa": "vite build --mode qa --outDir dist-qa && node server/qa.mjs",
+    "build:qa": "tsc && vite build --mode qa --outDir dist-qa",
+    "qa": "npm run build:qa && node server/qa.mjs",
     "test:webhooks": "vite build --mode qa --outDir dist-qa && node test/webhooks.mjs",
     "test:admin": "vite build --mode qa --outDir dist-qa && node test/admin.mjs"
   },
