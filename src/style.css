@@ -682,3 +682,141 @@ aside h2 svg,
   align-self: end;
   height: 46px;
 }
+
+.operations {
+  width: min(460px, 100%);
+  background: #e9eaf5;
+}
+.di .panel,
+.di-history {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.di-wide {
+  grid-column: 1/-1;
+}
+.di-note {
+  font-size: 14px;
+  margin-bottom: 24px;
+}
+.di-money {
+  font-size: 32px;
+  letter-spacing: -0.04em;
+  font-weight: 700;
+  color: inherit;
+  margin: 16px 0;
+}
+.di-code,
+.di-result,
+.di-code span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.di-code {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin: 20px 0;
+  padding: 18px;
+  border-radius: 12px;
+  color: #4635ae;
+  background: #f3f1ff;
+  font-size: 14px;
+}
+.di-code strong {
+  font-size: 26px;
+  letter-spacing: 0.14em;
+  font-variant-numeric: tabular-nums;
+}
+.di-code span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+.di input[name="otp"] {
+  font-size: 20px;
+  letter-spacing: 0.15em;
+}
+.di input[name="otp"]::placeholder {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.di small {
+  display: block;
+  margin-top: 8px;
+}
+.di .secondary {
+  margin-top: 16px;
+}
+.di-history details {
+  border-top: 1px solid var(--line);
+  margin-top: 16px;
+  padding-top: 16px;
+}
+.di-history summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+}
+.di-history summary small {
+  width: 100%;
+  margin: 0;
+}
+.di-history summary small::after {
+  content: "Ver detalle ↓";
+  color: var(--accent);
+  float: right;
+}
+.di-history details[open] summary small::after {
+  content: "Ocultar ↑";
+}
+.di-history ol {
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--muted);
+  padding-left: 20px;
+}
+.di-state,
+.di-result {
+  background: #fff4d6;
+  color: #80540b;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.di-result {
+  padding: 16px;
+  font-size: 17px;
+}
+.di .APROBADO {
+  background: #dff9ef;
+  color: #087354;
+}
+.di .RECHAZADO,
+.di .EXPIRADO {
+  background: #fff0f2;
+  color: #983145;
+}
+.di-pages {
+  margin-top: 20px;
+}
+@media (max-width: 520px) {
+  .operations svg,
+  .di .panel .row button svg {
+    display: none;
+  }
+  .di .row {
+    gap: 6px;
+  }
+  .di-code {
+    padding: 12px;
+  }
+  .di-code strong {
+    font-size: 22px;
+  }
+}
+.operations button {
+  transition: none;
+}

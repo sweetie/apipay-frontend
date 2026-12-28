@@ -51,7 +51,7 @@ Sigue la [guía de Ferozo Git y despliegue automático](ops/ferozo/README.md). E
 
 ## DonWeb QA
 
-El modo QA usa un servidor local independiente en 127.0.0.1, puerto 5181. Mantén el modo local de Vite en el puerto 5180. El servidor de QA solo llama al dominio HTTPS apipay-qa.mascialab.com y consulta el proveedor habilitado por el backend al iniciar sesión. La demo local y el simulador siguen disponibles para datos ficticios.
+El modo QA usa un servidor local independiente en 127.0.0.1, puerto 5181. Mantén el modo local de Vite en el puerto 5180. El servidor de QA usa HTTPS en apipay-qa.mascialab.com para las funciones existentes y consulta el proveedor al iniciar sesión. La opción de débito 8C requiere además acceso privado al simulador local de 8B. La demo local y el simulador siguen disponibles para datos ficticios.
 
 Una vez importados los datos sintéticos, configura APIPAY_QA_CONFIG con la ruta absoluta de un archivo JSON privado fuera del repositorio, propiedad del usuario actual y con permisos 0600. Necesita tenantId numérico confirmado por la carga. Para validar también necesita clientId y clientSecret de una integración BACKEND de esa misma empresa, registrada mediante integraciones/backend y activada mediante tecnica/activar. No usar variables VITE_ ni incluir esos datos en la compilación. Reinicia el servidor al cambiar credenciales.
 
@@ -99,3 +99,22 @@ Con `npm run qa`, entrar como administrador y abrir **Administración bancaria**
 - **Webhook** permite generar, reemplazar o revocar la clave que ApiPay entrega al banco. Se muestra una sola vez. El banco debe reportar la cuenta registrada para ambos tipos de pago. Si se cambia de cuenta, revocar primero la clave del webhook y emitir otra tras guardar.
 
 Aplicar el SQL 0012 tras 0011 y desplegar el backend compatible antes de usar esta pantalla. Ver ops/qa/banco-actions.md del backend. Ejecutar npm run test:admin para comprobar el formulario con datos ficticios.
+
+## Débito inmediato · simulador QA 8C
+
+La vista está disponible en una sesión autenticada de la compilación QA. Es independiente de los tipos 1 y 2 del validador. No aparece en la demo sin sesión ni en la compilación estándar.
+
+1. Verificar que el backend 8B esté instalado con las dos tablas de 0013 y el simulador habilitado según docs/debito-inmediato-8b.md del backend. DEBIT_SIMULATOR_CLIENT_ID debe corresponder al clientId de la integración BACKEND del servidor web. La clave del simulador solo pertenece al backend.
+2. Ejecutar el servidor web en el mismo host que el listener privado de QA, accesible en 127.0.0.1 puerto 38178. No exponer el puerto a Internet. Si el servidor web se ejecuta en otra máquina, solo habilitar la opción cuando exista un túnel privado autorizado al mismo puerto del backend de QA.
+3. Agregar la propiedad `"debitoSimulado": true` al JSON privado indicado por APIPAY_QA_CONFIG, conservando el resto. En el servicio Ferozo es /etc/pagos-web/qa.json. Mantener el archivo fuera del repositorio y con permisos 0600. Iniciar sesión de nuevo. Para ocultarlo y denegar las rutas, retirar la propiedad o fijarla en false. No modificar PAYMENT_VALIDATOR_PROVIDER, las rutas públicas del backend o las claves bancarias.
+4. En Ferozo instalar las líneas StateDirectory y StateDirectoryMode de ops/ferozo/pagos-qa.service en la unidad o un complemento de systemd. Recargar systemd y reiniciar pagos-qa en una ventana de mantenimiento. Solo se necesita una vez. El servicio conserva el estado por empresa en /var/lib/pagos-debito-qa, sin escribir en qa.json. El interruptor empieza apagado en una instalación nueva. Un administrador con sede activa entra en **Administración bancaria → Débito inmediato → Activar simulador**. Se consulta el historial privado de la primera sede activa como comprobación de acceso. Desactivar bloquea el acceso web incluso para sesiones anteriores. El permiso del servidor y el interruptor son independientes. Desactivar desde el panel antes de retirar el permiso privado para que siga apagado al restaurarlo. En modo local sin Ferozo basta el JSON.
+5. Abrir **Débito inmediato**, seleccionar una sucursal asignada, cargar el ejemplo ficticio, elegir el escenario y solicitar el OTP. Introducir los seis dígitos mostrados y confirmar. Hay tres intentos y cinco minutos. No se envía SMS ni se mueven fondos. El código se descarta al salir del flujo, al cambiar de sede, al expirar o al resolver el intento. Si aún se conoce, se puede continuar una orden pendiente desde su detalle.
+6. **Mis débitos** muestra órdenes propias, eventos y referencias simuladas en páginas de 20. Las horas corresponden a Venezuela. Ante una respuesta incierta actualizar el historial antes de repetir. La misma solicitud conserva su UUID. Si se perdió el código, esperar a que expire antes de iniciar otra prueba.
+
+El navegador utiliza el identificador temporal de sesión. El intermediario revalida empresa y sede, obtiene la identidad técnica y transmite las dos autorizaciones al listener privado solo para las rutas permitidas de débito. No reenvía el OTP en confirmaciones ni en historial de respuesta. Los datos de la operación se mantienen en memoria durante el uso.
+
+### Prueba de integración local
+
+Con Node de .nvmrc, Chrome y el backend hermano compilado en ../apipay-backend/dist, ejecutar npm run test:debits con el puerto 38178 libre. Se inicia el servidor QA del frontend y el listener privado de NestJS con datos sintéticos y persistencia en memoria. El intercambio de sesión, los pagos anteriores y los servicios externos usan respuestas de prueba. Las rutas de débito atraviesan HTTP y ejecutan los controladores, permisos y simulador 8B. No se conecta al VPS, MySQL ni al banco.
+
+En la revisión local 8C pasaron npm ci, lint, las dos compilaciones, 9 pruebas de Node y los recorridos de Chrome de pagos, administración, webhooks y débitos. En 1440 y 375 píxeles se comprobaron aprobación, rechazo, revisión, código incorrecto, vencimiento, reanudación desde historial, paginación y cambio de sede. La prueba con MySQL y el despliegue de QA quedan pendientes.

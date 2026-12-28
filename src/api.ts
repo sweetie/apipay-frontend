@@ -4,6 +4,7 @@ export type Mode = {
   tipos: ("1" | "2")[];
 };
 export type Session = {
+  debitoSimulado?: boolean;
   admin?: boolean;
   tenantId?: number;
   validador?: Mode;
@@ -69,13 +70,28 @@ export async function request(path: string, token?: string, data?: object) {
     body: JSON.stringify(data),
   }).catch(() => {
     throw Error(
-      path === "pagos/validar"
-        ? "Sin confirmación. Consulta el historial antes de repetir el pago."
-        : "No se pudo conectar con la API.",
+      path.startsWith("debitos-inmediatos/")
+        ? "Sin conexión. Revisa el historial de débitos antes de repetir."
+        : path === "pagos/validar"
+          ? "Sin confirmación. Consulta el historial antes de repetir el pago."
+          : "No se pudo conectar con la API.",
     );
   });
   if (res.status === 401 && token)
     throw new Expired("Sesión vencida. Vuelve a iniciar sesión.");
+  if (!res.ok && path.startsWith("debitos-inmediatos/")) {
+    const messages: Record<number, string> = {
+      400: "Revisa los datos del pagador y el código de prueba.",
+      403: "No tienes permiso para simular débitos en esta sucursal.",
+      404: "El simulador de débito o la operación no están disponibles.",
+      409: "Cambió la cuenta o la solicitud. Revisa el historial antes de continuar.",
+      503: "El simulador no está disponible. Revisa la configuración de QA.",
+    };
+    throw Error(
+      messages[res.status] ??
+        "No se pudo confirmar la respuesta. Actualiza el historial antes de repetir.",
+    );
+  }
   if (!res.ok)
     throw Error(
       (
@@ -127,6 +143,7 @@ export async function login(email: string, password: string): Promise<Session> {
     )
       throw Error("No se encontraron sucursales activas asignadas.");
     return {
+      ...(login.debitoSimulado === true && { debitoSimulado: true }),
       admin: login.admin === true,
       tenantId: login.tenantId,
       email,

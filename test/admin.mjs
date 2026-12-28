@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { once } from "node:events";
-import { gateway, server } from "../server/qa.mjs";
+import { mkdtemp, rmdir } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { debitSwitch, gateway, server } from "../server/qa.mjs";
 const human = crypto.randomUUID(),
   key = crypto.randomUUID(),
   password = crypto.randomUUID(),
@@ -15,6 +17,13 @@ let profile = { cuenta: null, anterior: false, version: "a".repeat(64) };
 const rotated = crypto.randomUUID();
 async function api(path, token, body) {
   if (path === "auth/login") return { accessToken: human, expiresIn: 60 };
+  if (path === "tecnica/token") return { accessToken: tech, expiresIn: 120 };
+  if (path === "tecnica/me")
+    return { tenantId, clientId: client, tipo: "BACKEND", vinculada: false };
+  if (path === "debitos-inmediatos/sucursales/1/historial") {
+    assert.equal(token, tech);
+    return { items: [], anterior: null };
+  }
   assert.equal(token, human);
   if (path === "auth/me") return { rol, tenantId };
   if (path === "me/sucursales")
@@ -64,14 +73,27 @@ async function api(path, token, body) {
   }
   throw Error("Unexpected request");
 }
-const dispatch = gateway(api, async () => ({ tenantId: 3 }));
+const dir = await mkdtemp(tmpdir() + "/debito-test-"),
+  client = crypto.randomUUID(),
+  tech = crypto.randomUUID();
+const settings = {
+  tenantId: 3,
+  clientId: client,
+  clientSecret: crypto.randomUUID(),
+  debitoSimulado: true,
+};
+const dispatch = gateway(api, async () => settings, debitSwitch(dir));
 const { accessToken } = await dispatch("POST /api/v1/auth/login", undefined, {
   email: "admin@example.invalid",
   password,
 });
 const list = () => dispatch("GET /api/v1/" + banks, accessToken);
 assert.equal((await list()).cuenta, null);
+const change = (body) =>
+  dispatch("POST /api/v1/configuracion/debito", accessToken, body);
+await assert.rejects(change({ activo: true, tenantId: 4 }), { status: 400 });
 rol = "cajero";
+await assert.rejects(change({ activo: true }), { status: 403 });
 await assert.rejects(list, { status: 403 });
 rol = "admin";
 tenantId = 4;
@@ -161,9 +183,18 @@ try {
   assert.ok(
     await page.evaluate((k) => !document.body.innerText.includes(k), key),
   );
+  await click("Débito inmediato");
+  await click("Activar simulador");
+  await page.getByText("Activo", { exact: true }).waitFor();
+  assert.equal(await debitSwitch(dir)(settings), true);
+  await click("Desactivar simulador");
+  await page.getByText("Desactivado", { exact: true }).waitFor();
+  assert.equal(await debitSwitch(dir)(settings), false);
   console.log("Administración QA verificada");
 } finally {
   await browser?.close();
   app.closeAllConnections();
   app.close();
+  await debitSwitch(dir)(settings, false);
+  await rmdir(dir);
 }

@@ -23,7 +23,7 @@ type Hook = {
 };
 const banks = "configuraciones-bancarias/empresa",
   hook = "credenciales-webhook/banco-activo";
-const tabs = ["Datos bancarios", "Webhook"];
+const tabs = ["Datos bancarios", "Webhook", "Débito inmediato"];
 function Value({ label, value }: { label: string; value: string }) {
   const [message, set] = useState("");
   return (
@@ -56,11 +56,48 @@ type Props = {
   email: string;
   token: string;
   tenant: number;
+  onDebit: (enabled: boolean) => void;
   back?: () => void;
   close: () => void;
   exit: (message: string) => void;
 };
-export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
+export function BankAdmin({
+  email,
+  token,
+  tenant,
+  back,
+  close,
+  exit,
+  onDebit,
+}: Props) {
+  const [simulation, setSimulation] = useState<{
+    activo: boolean;
+    preparado: boolean;
+  }>();
+  const pathDebit = "configuracion/debito";
+  async function toggleDebit() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      const next = await request(pathDebit, token, {
+        activo: !simulation?.activo,
+      });
+      setSimulation(next);
+      onDebit(next.activo);
+      setNotice(
+        "Cambio guardado. Los demás usuarios deben volver a iniciar sesión para actualizar el menú.",
+      );
+    } catch (e) {
+      if (e instanceof Expired) exit(e.message);
+      else
+        setError(
+          "No se pudo cambiar el estado. Verifica la sede asignada, el cliente técnico, las tablas 0013 y el servicio de QA.",
+        );
+    } finally {
+      setBusy(false);
+    }
+  }
   const [editingAccount, editAccount] = useState(false);
   const [tab, select] = useState(0),
     [profile, setProfile] = useState<Profile>(),
@@ -83,6 +120,19 @@ export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
     editAccount(false);
     setProfile(undefined);
     setStatus(undefined);
+    setSimulation(undefined);
+    if (tab === 2) {
+      request(pathDebit, token)
+        .then((data) => {
+          if (active) setSimulation(data);
+        })
+        .catch((e) => {
+          if (active) fail(e);
+        });
+      return () => {
+        active = false;
+      };
+    }
     Promise.all([
       request(banks, token),
       tab === 1 ? request(hook, token) : undefined,
@@ -241,7 +291,53 @@ export function BankAdmin({ email, token, tenant, back, close, exit }: Props) {
           </button>
         </div>
       )}
-      {!profile && !error && <p>Cargando datos bancarios…</p>}
+      {tab === 2 && (
+        <section className="panel">
+          <h2>Simulador de débito inmediato</h2>
+          <p>
+            Solo para pruebas en QA. Genera un OTP en pantalla y registra el
+            resultado en el historial. No envía SMS ni mueve dinero.
+          </p>
+          {simulation ? (
+            <>
+              <strong>
+                {simulation.activo
+                  ? "Activo"
+                  : simulation.preparado
+                    ? "Desactivado"
+                    : "Preparación pendiente"}
+              </strong>
+              {simulation.preparado ? (
+                <>
+                  <p>
+                    Se aplica a toda la empresa. Para activar se comprueba el
+                    acceso al historial de una sede. Al desactivar se bloquean
+                    también las confirmaciones pendientes.
+                  </p>
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={toggleDebit}
+                  >
+                    {simulation.activo
+                      ? "Desactivar simulador"
+                      : "Activar simulador"}
+                  </button>
+                </>
+              ) : (
+                <p>
+                  El administrador del servidor debe verificar el SQL 0013 y
+                  habilitar el simulador privado en QA.
+                </p>
+              )}
+              <p>Pago móvil y transferencia conservan su configuración.</p>
+            </>
+          ) : (
+            !error && <p>Cargando configuración…</p>
+          )}
+        </section>
+      )}
+      {tab !== 2 && !profile && !error && <p>Cargando datos bancarios…</p>}
       {profile && tab === 0 && (
         <form className="panel" onSubmit={save} autoComplete="off">
           <fieldset disabled={busy}>

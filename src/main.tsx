@@ -1,3 +1,5 @@
+import { banks } from "./banks";
+import { Debit } from "./Debit";
 import { version } from "../package.json";
 import { BankAdmin } from "./BankAdmin";
 import { useState, type FormEvent } from "react";
@@ -169,30 +171,6 @@ function App() {
   );
 }
 
-const banks = [
-  "0102 - Banco de Venezuela",
-  "0104 - Venezolano de Crédito",
-  "0105 - Banco Mercantil",
-  "0108 - Banco Provincial",
-  "0114 - Bancaribe",
-  "0115 - Banco Exterior",
-  "0128 - Banco Caroní",
-  "0134 - Banesco",
-  "0137 - Banco Sofitasa",
-  "0138 - Banco Plaza",
-  "0151 - BNC",
-  "0156 - 100% Banco",
-  "0157 - DelSur",
-  "0163 - Banco del Tesoro",
-  "0168 - Bancrecer",
-  "0169 - Mi Banco",
-  "0171 - Banco Activo",
-  "0172 - Bancamiga",
-  "0174 - Banplus",
-  "0175 - Bicentenario",
-  "0177 - BANFANB",
-  "0191 - N58 Banco Digital",
-];
 type Entry = Pick<
   Payment,
   "referencia" | "monto" | "tipoPago" | "sucursalId"
@@ -204,8 +182,11 @@ function Workspace({
   session: Session;
   exit: (message: string) => void;
 }) {
+  const [enabled, setEnabled] = useState(session.debitoSimulado);
+  const canDebit = import.meta.env.MODE === "qa" && enabled && session.token;
+  const [debit, setDebit] = useState(false);
   const mode = session.validador;
-  const bank = mode?.proveedor === "banco-activo-qa";
+  const bank = !debit && mode?.proveedor === "banco-activo-qa";
   const available = mode?.proveedor !== "disabled" && mode?.tipos.length !== 0;
   const [branch, setBranch] = useState(session.branches[0]?.id);
   const [manage, setManage] = useState(!branch);
@@ -225,6 +206,10 @@ function Workspace({
         email={session.email}
         token={session.token!}
         tenant={canManage}
+        onDebit={(value) => {
+          setEnabled(value);
+          setDebit(false);
+        }}
         back={branch ? () => setManage(false) : undefined}
         close={close}
         exit={exit}
@@ -248,15 +233,17 @@ function Workspace({
           <Logo />
           <span className={bank ? "tag bank-mode" : "tag"}>
             {bank ? <Landmark size={15} /> : <FlaskConical size={15} />}
-            {!available
-              ? "Sin validador"
-              : bank
-                ? "Banco Activo · QA"
-                : session.token
-                  ? import.meta.env.MODE === "qa"
-                    ? "Simulador · QA"
-                    : "API local"
-                  : "Demo"}
+            {debit
+              ? "Débito · Simulador"
+              : !available
+                ? "Sin validador"
+                : bank
+                  ? "Banco Activo · QA"
+                  : session.token
+                    ? import.meta.env.MODE === "qa"
+                      ? "Simulador · QA"
+                      : "API local"
+                    : "Demo"}
           </span>
           <span className="user">{session.email}</span>
           <button disabled={busy} onClick={close}>
@@ -268,8 +255,8 @@ function Workspace({
       <main className="wrap dashboard">
         <div className="heading">
           <div>
-            <h1>Validador de pagos</h1>
-            {canManage && (
+            <h1>{debit ? "Débito inmediato" : "Validador de pagos"}</h1>
+            {canManage && !debit && (
               <button
                 className="bank-link"
                 disabled={busy}
@@ -301,75 +288,108 @@ function Workspace({
             </select>
           </label>
         </div>
-        <div className="columns">
-          {available ? (
-            <Validator
-              onAttempt={() => setAttempts((n) => n + 1)}
-              bank={bank}
-              tipos={mode?.tipos ?? ["1", "2"]}
-              key={branch}
-              branch={branch}
-              token={session.token}
-              busy={busy}
-              setBusy={setBusy}
-              exit={exit}
-              record={(entry) => setEntries((prev) => [entry, ...prev])}
-            />
-          ) : (
-            <aside>
-              <h2>Validador no disponible</h2>
-              <p>Revisa los tipos de pago habilitados para esta empresa.</p>
-            </aside>
-          )}
-          <div className="activity">
-            {session.token && import.meta.env.MODE === "qa" && (
-              <Webhooks
-                name={session.branches.find((b) => b.id === branch)!.nombre}
-                onLinks={setLinks}
+        {canDebit && (
+          <nav className="tabs operations" aria-label="Operación">
+            <button
+              disabled={busy}
+              aria-pressed={!debit}
+              onClick={() => setDebit(false)}
+            >
+              <ScanLine />
+              Validaciones
+            </button>
+            <button
+              disabled={busy}
+              aria-pressed={debit}
+              onClick={() => setDebit(true)}
+            >
+              <FlaskConical />
+              Débito inmediato
+            </button>
+          </nav>
+        )}
+        {debit && canDebit ? (
+          <Debit
+            token={canDebit}
+            branch={branch}
+            key={branch}
+            busy={busy}
+            setBusy={setBusy}
+            exit={exit}
+          />
+        ) : (
+          <div className="columns">
+            {available ? (
+              <Validator
+                onAttempt={() => setAttempts((n) => n + 1)}
+                bank={bank}
+                tipos={mode?.tipos ?? ["1", "2"]}
                 key={branch}
                 branch={branch}
                 token={session.token}
+                busy={busy}
+                setBusy={setBusy}
                 exit={exit}
-              />
-            )}
-            {session.token && import.meta.env.MODE === "qa" ? (
-              <ValidationHistory
-                bank={bank}
-                revision={links}
-                key={branch + "-" + attempts}
-                branch={branch}
-                name={session.branches.find((b) => b.id === branch)!.nombre}
-                token={session.token}
-                exit={exit}
+                record={(entry) => setEntries((prev) => [entry, ...prev])}
               />
             ) : (
               <aside>
-                <h2>
-                  <History />
-                  Actividad reciente
-                </h2>
-                <p>En esta sucursal durante tu sesión</p>
-                {!history.length ? (
-                  <div className="empty">
-                    <ScanLine size={40} />
-                    Aún no hay validaciones
-                  </div>
-                ) : (
-                  history.map(({ status, monto, referencia, tipoPago }, i) => (
-                    <div className="entry" key={history.length - i}>
-                      <strong>Bs. {monto.replace(".", ",")}</strong>
-                      <span className={status}>{labels[status]}</span>
-                      <small>
-                        {tipoPago === "1" ? "Pago móvil" : "Transferencia"} ·
-                        Ref. {referencia}
-                      </small>
-                    </div>
-                  ))
-                )}
+                <h2>Validador no disponible</h2>
+                <p>Revisa los tipos de pago habilitados para esta empresa.</p>
               </aside>
             )}
+            <div className="activity">
+              {session.token && import.meta.env.MODE === "qa" && (
+                <Webhooks
+                  name={session.branches.find((b) => b.id === branch)!.nombre}
+                  onLinks={setLinks}
+                  key={branch}
+                  branch={branch}
+                  token={session.token}
+                  exit={exit}
+                />
+              )}
+              {session.token && import.meta.env.MODE === "qa" ? (
+                <ValidationHistory
+                  bank={bank}
+                  revision={links}
+                  key={branch + "-" + attempts}
+                  branch={branch}
+                  name={session.branches.find((b) => b.id === branch)!.nombre}
+                  token={session.token}
+                  exit={exit}
+                />
+              ) : (
+                <aside>
+                  <h2>
+                    <History />
+                    Actividad reciente
+                  </h2>
+                  <p>En esta sucursal durante tu sesión</p>
+                  {!history.length ? (
+                    <div className="empty">
+                      <ScanLine size={40} />
+                      Aún no hay validaciones
+                    </div>
+                  ) : (
+                    history.map(
+                      ({ status, monto, referencia, tipoPago }, i) => (
+                        <div className="entry" key={history.length - i}>
+                          <strong>Bs. {monto.replace(".", ",")}</strong>
+                          <span className={status}>{labels[status]}</span>
+                          <small>
+                            {tipoPago === "1" ? "Pago móvil" : "Transferencia"}{" "}
+                            · Ref. {referencia}
+                          </small>
+                        </div>
+                      ),
+                    )
+                  )}
+                </aside>
+              )}
+            </div>
           </div>
-        </div>
+        )}
       </main>
     </>
   );

@@ -120,3 +120,98 @@ test("certificación exige proveedor vigente y tipo permitido, sin escenario ni 
   await assert.rejects(send(pay, id, clean), { status: 412 });
   assert.equal(calls.filter((p) => p === "pagos/validar").length, 2);
 });
+
+test("débito exige autorización, revalida sucursal y filtra OTP y datos privados", async () => {
+  const settings = { ...cfg };
+  const order = { sucursalId: "2", operacionId: crypto.randomUUID() };
+  const code = String(
+    crypto.getRandomValues(new Uint32Array(1))[0] % 1000000,
+  ).padStart(6, "0");
+  const issue = {
+    ...order,
+    escenario: "APROBADO",
+    monto: "12.30",
+    nombrePagador: "Prueba",
+    identificadorPagador: "V1",
+    cuentaPagador: "00000000000000000001",
+    bancoPagador: "0001",
+    descripcion: "Prueba",
+  };
+  const date = new Date().toISOString();
+  const record = {
+    ...order,
+    estado: "ESPERANDO_OTP",
+    id: "3",
+    simulado: true,
+    aplicado: false,
+    moneda: "VES",
+    monto: "12.30",
+    otpSimulado: code,
+    creada: date,
+    otpVenceAt: date,
+    intentosRestantes: 3,
+    referencia: null,
+    privado: true,
+    eventos: [
+      { estado: "ESPERANDO_OTP", etapa: "OTP", createdAt: date, privado: true },
+    ],
+  };
+  let active = true;
+  const send = gateway(
+    async (path, token, body, signal, session) => {
+      if (path.startsWith("debitos-inmediatos/")) {
+        assert.ok(token === technical && session === human);
+        return body ? record : { items: [record], anterior: null };
+      }
+      return {
+        "auth/login": { accessToken: human, expiresIn: 60 },
+        "auth/me": {
+          tenantId: 7,
+          rol: "cajero",
+          validador: { proveedor: "disabled", tipos: [] },
+        },
+        "me/sucursales": [{ id: "2", activo: active }],
+        "tecnica/token": { accessToken: technical, expiresIn: 60 },
+        "tecnica/me": {
+          clientId: cfg.clientId,
+          tipo: "BACKEND",
+          vinculada: false,
+          tenantId: 7,
+        },
+      }[path];
+    },
+    async () => settings,
+  );
+  const route = "POST /api/v1/debitos-inmediatos/otp",
+    history = "GET /api/v1/debitos-inmediatos/sucursales/2/historial";
+  const disabled = await send(login, null, user);
+  assert.equal(disabled.debitoSimulado, undefined);
+  await assert.rejects(send(route, disabled.accessToken, issue), {
+    status: 404,
+  });
+  settings.debitoSimulado = true;
+  const { accessToken: id, debitoSimulado } = await send(login, null, user);
+  assert.equal(debitoSimulado, true);
+  await assert.rejects(send(route, id, { ...issue, tenantId: 7 }), {
+    status: 400,
+  });
+  await assert.rejects(send(history + "/anteriores/0", id), { status: 404 });
+  active = false;
+  await assert.rejects(send(route, id, issue), { status: 403 });
+  active = true;
+  const response = await send(route, id, issue);
+  assert.ok(response.otpSimulado === code && !("privado" in response));
+  const page = await send(history + "/anteriores/4", id);
+  assert.doesNotMatch(JSON.stringify(page), /privado|otpSimulado/);
+  const confirmation = await send(
+    "POST /api/v1/debitos-inmediatos/confirmar",
+    id,
+    { ...order, otp: code },
+  );
+  assert.ok(!("otpSimulado" in confirmation));
+  record.simulado = false;
+  await assert.rejects(send(route, id, issue), { status: 502 });
+  record.simulado = true;
+  record.sucursalId = "9";
+  await assert.rejects(send(history, id), { status: 502 });
+});

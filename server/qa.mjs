@@ -1,11 +1,12 @@
 import { homedir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { readFile, lstat } from "node:fs/promises";
+import { readFile, lstat, mkdir, rmdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { isAbsolute } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const publicOrigin = "https://pagos-qa.mascialab.com";
+const debitBase = "http://127.0.0.1:38178/api/v1/";
 const base = "https://apipay-qa.mascialab.com/api/v1/";
 class Failure extends Error {
   constructor(status) {
@@ -15,14 +16,15 @@ class Failure extends Error {
 }
 async function call(path, token, body, signal, userToken) {
   const stream = path.endsWith("/stream");
-  const response = await fetch(base + path, {
+  const debit = path.startsWith("debitos-inmediatos/");
+  const response = await fetch((debit ? debitBase : base) + path, {
     method: body ? "POST" : "GET",
     redirect: "error",
     signal: stream
       ? AbortSignal.any([signal, AbortSignal.timeout(610000)])
       : AbortSignal.timeout(path === "pagos/validar" ? 28000 : 8000),
     headers: {
-      ...(path === "pagos/validar" && userToken
+      ...((debit || path === "pagos/validar") && userToken
         ? { "Apipay-User-Authorization": "Bearer " + userToken }
         : {}),
       ...(token ? { authorization: "Bearer " + token } : {}),
@@ -41,6 +43,92 @@ async function call(path, token, body, signal, userToken) {
   }
   if (response.status !== 204) return response.json();
 }
+const uuid =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const decimalId = (v) => typeof v === "string" && /^[1-9]\d{0,19}$/.test(v);
+const states = [
+  "APROBADO",
+  "RECHAZADO",
+  "EN_REVISION",
+  "ESPERANDO_OTP",
+  "EXPIRADO",
+];
+const date = (v) => typeof v === "string" && Number.isFinite(Date.parse(v));
+function debitRow(row, branch, action, order) {
+  if (
+    row?.simulado !== true ||
+    row.aplicado !== false ||
+    row.sucursalId !== branch ||
+    !decimalId(row.id) ||
+    !uuid.test(row.operacionId) ||
+    (order && order !== row.operacionId) ||
+    !states.includes(row.estado) ||
+    row.moneda !== "VES" ||
+    typeof row.monto !== "string" ||
+    !/^\d{1,12}\.\d{2}$/.test(row.monto) ||
+    !date(row.creada) ||
+    !date(row.otpVenceAt) ||
+    ![0, 1, 2, 3].includes(row.intentosRestantes) ||
+    row.referencia !==
+      (row.estado === "APROBADO" ? "SIM-DI-" + row.operacionId : null)
+  )
+    throw new Failure(502);
+  const {
+    id,
+    operacionId,
+    estado,
+    monto,
+    referencia,
+    creada,
+    otpVenceAt,
+    intentosRestantes,
+  } = row;
+  const out = {
+    id,
+    operacionId,
+    estado,
+    monto,
+    referencia,
+    creada,
+    otpVenceAt,
+    intentosRestantes,
+    sucursalId: branch,
+    simulado: true,
+    aplicado: false,
+    moneda: "VES",
+  };
+  if (
+    action === "otp" &&
+    estado === "ESPERANDO_OTP" &&
+    row.otpSimulado !== undefined
+  ) {
+    if (typeof row.otpSimulado !== "string" || !/^\d{6}$/.test(row.otpSimulado))
+      throw new Failure(502);
+    out.otpSimulado = row.otpSimulado;
+  }
+  if (action === "confirmar" && row.codigo === "OTP_INVALIDO")
+    out.codigo = row.codigo;
+  if (!action) {
+    if (!Array.isArray(row.eventos)) throw new Failure(502);
+    out.eventos = row.eventos.map(
+      ({ estado, etapa, createdAt, codigoResultado }) => {
+        if (
+          !states.includes(estado) ||
+          !["OTP", "CONFIRMACION"].includes(etapa) ||
+          !date(createdAt)
+        )
+          throw new Failure(502);
+        return {
+          estado,
+          etapa,
+          createdAt,
+          invalido: codigoResultado === "OTP_INVALIDO",
+        };
+      },
+    );
+  }
+  return out;
+}
 async function config() {
   const path =
     process.env.APIPAY_QA_CONFIG ??
@@ -57,7 +145,31 @@ async function config() {
     throw new Failure(503);
   return data;
 }
-export function gateway(api = call, settings = config) {
+// systemd provides a private writable directory. No write access to qa.json.
+export function debitSwitch(directory) {
+  return async (cfg, next) => {
+    const file = directory + "/activo-" + cfg.tenantId;
+    if (next === true)
+      await mkdir(file, { mode: 0o700 }).catch((e) => {
+        if (e.code !== "EEXIST") throw e;
+      });
+    if (next === false)
+      await rmdir(file).catch((e) => {
+        if (e.code !== "ENOENT") throw e;
+      });
+    return lstat(file)
+      .then((info) => info.isDirectory())
+      .catch((e) => {
+        if (e.code === "ENOENT") return false;
+        throw e;
+      });
+  };
+}
+export function gateway(api = call, settings = config, toggle) {
+  async function active(cfg) {
+    if (cfg.debitoSimulado !== true) return false;
+    return toggle ? toggle(cfg).catch(() => false) : true;
+  }
   const sessions = new Map();
   let technical;
   async function checkUser(token, tenantId) {
@@ -138,7 +250,13 @@ export function gateway(api = call, settings = config) {
         validador,
         until: Date.now() + expiresIn * 1000,
       });
-      return { accessToken: handle, validador, admin, tenantId: cfg.tenantId };
+      return {
+        accessToken: handle,
+        validador,
+        admin,
+        tenantId: cfg.tenantId,
+        ...((await active(cfg)) && { debitoSimulado: true }),
+      };
     }
     const token = sessions.get(id)?.token;
     if (!token) throw new Failure(401);
@@ -146,6 +264,103 @@ export function gateway(api = call, settings = config) {
       sessions.delete(id);
       await api("auth/logout", token, {});
       return;
+    }
+    if (
+      [
+        "GET /api/v1/configuracion/debito",
+        "POST /api/v1/configuracion/debito",
+      ].includes(route)
+    ) {
+      if (!(await checkUser(token, cfg.tenantId)).admin) throw new Failure(403);
+      const preparado = cfg.debitoSimulado === true && !!toggle;
+      if (route.startsWith("GET"))
+        return { preparado, activo: await active(cfg) };
+      if (!preparado) throw new Failure(503);
+      if (typeof body?.activo !== "boolean" || Object.keys(body).length !== 1)
+        throw new Failure(400);
+      if (body.activo) {
+        const branches = await api("me/sucursales", token);
+        const site = branches.find((b) => b.activo && decimalId(b.id));
+        if (!site) throw new Failure(403);
+        try {
+          const page = await api(
+            "debitos-inmediatos/sucursales/" + site.id + "/historial",
+            await client(cfg),
+            undefined,
+            signal,
+            token,
+          );
+          if (!Array.isArray(page?.items)) throw new Failure(502);
+        } catch {
+          technical = undefined;
+          throw new Failure(503);
+        }
+      }
+      return { preparado, activo: await toggle(cfg, body.activo) };
+    }
+    const debit =
+      /^(?:POST \/api\/v1\/debitos-inmediatos\/(otp|confirmar)|GET \/api\/v1\/debitos-inmediatos\/sucursales\/([1-9]\d{0,19})\/historial(?:\/anteriores\/[1-9]\d{0,19})?)$/.exec(
+        route,
+      );
+    if (debit) {
+      if (!(await active(cfg))) throw new Failure(404);
+      const [, action, site] = debit;
+      const branch = site ?? body?.sucursalId;
+      if (action) {
+        const fields = [
+          "operacionId",
+          "sucursalId",
+          ...(action === "otp"
+            ? [
+                "monto",
+                "bancoPagador",
+                "cuentaPagador",
+                "identificadorPagador",
+                "nombrePagador",
+                "descripcion",
+                "escenario",
+              ]
+            : ["otp"]),
+        ];
+        if (
+          !body ||
+          Object.keys(body).length !== fields.length ||
+          fields.some((k) => typeof body[k] !== "string") ||
+          !uuid.test(body.operacionId)
+        )
+          throw new Failure(400);
+      }
+      await checkUser(token, cfg.tenantId);
+      const branches = await api("me/sucursales", token);
+      if (!branches.some((b) => b.activo === true && b.id === branch))
+        throw new Failure(403);
+      const path = route.split("/api/v1/")[1];
+      try {
+        const value = await api(
+          path,
+          await client(cfg),
+          action ? body : undefined,
+          signal,
+          token,
+        );
+        if (action) return debitRow(value, branch, action, body.operacionId);
+        if (
+          !Array.isArray(value?.items) ||
+          value.items.length > 20 ||
+          !(value.anterior === null || decimalId(value.anterior))
+        )
+          throw new Failure(502);
+        return {
+          anterior: value.anterior,
+          items: value.items.map((row) => debitRow(row, branch)),
+        };
+      } catch (e) {
+        if (e.status === 401) {
+          technical = undefined;
+          throw new Failure(502);
+        }
+        throw e;
+      }
     }
     const management =
       /^(GET|POST) \/api\/v1\/(configuraciones-bancarias\/empresa|credenciales-webhook\/banco-activo(?:\/(?:emitir|revocar))?)$/.exec(
@@ -419,7 +634,14 @@ if (
       process.exit(1);
     }
   }
-  server(gateway(), hosted).listen(5181, "127.0.0.1", () =>
+  server(
+    gateway(
+      call,
+      config,
+      hosted ? debitSwitch("/var/lib/pagos-debito-qa") : undefined,
+    ),
+    hosted,
+  ).listen(5181, "127.0.0.1", () =>
     console.log(
       hosted ? "ApiPay QA · Ferozo" : "ApiPay QA · http://127.0.0.1:5181",
     ),
