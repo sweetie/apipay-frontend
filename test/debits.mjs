@@ -223,6 +223,14 @@ try {
       ["EN_REVISION", "En revisión"],
     ]) {
       await click("Cargar ejemplo");
+      const phone = page.getByLabel("Teléfono del pagador");
+      assert.equal(await phone.inputValue(), "04000000000");
+      await phone.fill("02000000000");
+      assert.equal(
+        await phone.evaluate((input) => input.checkValidity()),
+        false,
+      );
+      await phone.fill(scenario === "RECHAZADO" ? "0400000000" : "04000000000");
       await page.selectOption("[name=escenario]", scenario);
       await click("Solicitar OTP");
       const code = await page.locator(".di-code strong").innerText();

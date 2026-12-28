@@ -95,15 +95,17 @@ function Payer({ sample }: { sample: boolean }) {
         </select>
       </label>
       <label>
-        Cuenta del pagador
+        Teléfono del pagador
         <input
           required
           name="cuentaPagador"
           inputMode="numeric"
-          maxLength={20}
-          pattern="[0-9]{20}"
-          placeholder="20 dígitos"
-          defaultValue={sample ? "00000000000000000001" : ""}
+          type="tel"
+          maxLength={11}
+          pattern="04[0-9]{8,9}"
+          title="Ingresa 10 u 11 dígitos que comiencen por 04, sin espacios"
+          placeholder="04XXXXXXXXX"
+          defaultValue={sample ? "04000000000" : ""}
         />
       </label>
       <label>

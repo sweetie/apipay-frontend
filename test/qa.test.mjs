@@ -133,7 +133,7 @@ test("débito exige autorización, revalida sucursal y filtra OTP y datos privad
     monto: "12.30",
     nombrePagador: "Prueba",
     identificadorPagador: "V1",
-    cuentaPagador: "00000000000000000001",
+    cuentaPagador: "04000000000",
     bancoPagador: "0001",
     descripcion: "Prueba",
   };
